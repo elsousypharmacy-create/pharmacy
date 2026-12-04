@@ -65,12 +65,29 @@ async function refresh(env, k, qs, now) {
   try { const t = await gas(qs); if (goodBody(t)) await put(env, k, t); } catch (e) { if (m) m.ref = 0; }
 }
 
+/* الرقم السري اللي جوجل وافق عليه بيتفتكر 5 دقايق (بصمته بس، مش الرقم نفسه)،
+   عشان الرد المحفوظ مايستناش رحلة لجوجل في كل طلب. قرار المالك: رقم اتلغى
+   ممكن يفضل شغّال لحد 5 دقايق. الرفض عمره ما بيتحفظ، وأي قراية طازة من جوجل بتتأكد تاني هناك. */
+const AUTH_OK = new Map();
+const AUTH_TTL = 5 * 60 * 1000;
+async function checkPin(pin) {
+  const h = await sha('auth|' + pin), now = Date.now();
+  const at = AUTH_OK.get(h);
+  if (at && now - at < AUTH_TTL) return null;
+  AUTH_OK.delete(h);
+  const auth = JSON.parse(await gas('action=dashboardAuth&pin=' + encodeURIComponent(pin)));
+  if (!auth.ok) return auth;
+  AUTH_OK.set(h, now);
+  if (AUTH_OK.size > 200) AUTH_OK.delete(AUTH_OK.keys().next().value);
+  return null;
+}
+
 async function read(u, env, ctx, action) {
   if(action!=='callsGet' && action!=='callsList' && action!=='getShortages'){
     var pin=u.searchParams.get('pin')||'';
     if(!pin)return out(JSON.stringify({ok:false,lockError:true,error:'سجّل الدخول لعرض البيانات'}));
-    var auth=JSON.parse(await gas('action=dashboardAuth&pin='+encodeURIComponent(pin)));
-    if(!auth.ok)return out(JSON.stringify(auth));
+    var denied=await checkPin(pin);
+    if(denied)return out(JSON.stringify(denied));
   }
   const qs = gasQs(u);
   const k = await cacheKey(u), now = Date.now();
@@ -117,7 +134,7 @@ export default {
       if (u.searchParams.get('hub.verify_token') === 'elsousy2026wa')
         return new Response(u.searchParams.get('hub.challenge') || '');
       const action = u.searchParams.get('action');
-      if (action === 'ping') return out(JSON.stringify({ ok: true, fast: true, db: !!env.DB, mem: MEM.size, v: 2 }));
+      if (action === 'ping') return out(JSON.stringify({ ok: true, fast: true, db: !!env.DB, mem: MEM.size, v: 3 }));
       try {
         if (action === 'callsSet') return await callsSet(u, env);
         if (action && TTL[action]) return await read(u, env, ctx, action);

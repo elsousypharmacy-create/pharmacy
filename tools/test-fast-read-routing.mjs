@@ -1,4 +1,4 @@
-// Dashboard: Google by default, Cloudflare only after ?fast=1, fallback on failure, ?fast=0 turns it off.
+// Dashboard: Cloudflare by default, ?fast=0 turns it off (remembered), ?fast=1 back on, fallback on failure.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -29,23 +29,23 @@ async function run(qs, { workerFails = false, reuse } = {}) {
 }
 const home = ['getHomeBundle', 'getStaffKPI', 'getMonthTotalsRaw'];
 
-let { hits } = await run('');
-for (const a of home) assert.ok(hits.includes('g:' + a) && !hits.includes('cf:' + a), 'default goes to Google: ' + a);
-
-let r = await run('?fast=1');
-for (const a of home) assert.ok(r.hits.includes('cf:' + a) && !r.hits.includes('g:' + a), 'fast=1 uses Cloudflare: ' + a);
+let r = await run('');
+for (const a of home) assert.ok(r.hits.includes('cf:' + a) && !r.hits.includes('g:' + a), 'default uses Cloudflare: ' + a);
 assert.ok(r.hits.includes('g:camReports'), 'actions outside the list stay on Google');
 
-r = await run('', { reuse: r.page });
-for (const a of home) assert.ok(r.hits.includes('cf:' + a), 'fast=1 is remembered on this device: ' + a);
-
 r = await run('?fast=0', { reuse: r.page });
-for (const a of home) assert.ok(!r.hits.includes('cf:' + a), 'fast=0 turns it off: ' + a);
+for (const a of home) assert.ok(r.hits.includes('g:' + a) && !r.hits.includes('cf:' + a), 'fast=0 goes to Google: ' + a);
 
-r = await run('?fast=1', { workerFails: true });
+r = await run('', { reuse: r.page });
+for (const a of home) assert.ok(!r.hits.includes('cf:' + a), 'fast=0 is remembered on this device: ' + a);
+
+r = await run('?fast=1', { reuse: r.page });
+for (const a of home) assert.ok(r.hits.includes('cf:' + a), 'fast=1 turns it back on: ' + a);
+
+r = await run('', { workerFails: true });
 for (const a of home) assert.ok(r.hits.includes('cf:' + a) && r.hits.includes('g:' + a), 'falls back to Google when Cloudflare fails: ' + a);
 
-r = await run('?fast=1');
+r = await run('');
 assert.equal(await r.page.evaluate(() => { refreshNow(); return FAST_SKIP_UNTIL > Date.now(); }), true, 'refresh button reads straight from Google');
 
 await browser.close(); srv.close();

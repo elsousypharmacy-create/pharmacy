@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
-let count=0;const test=(name,fn)=>{fn();count++;console.log('OK',name);};
+let count=0,SHIFT=0;const test=(name,fn)=>{fn();count++;console.log('OK',name);};
 const RealDate=Date;class FixedDate extends RealDate{constructor(...args){super(...(args.length?args:['2026-11-02T12:00:00Z']));}static now(){return +new FixedDate();}}
 const formatDate=(date,tz,pattern)=>{const d=new RealDate(date);return pattern==='yyyy-MM'?d.toISOString().slice(0,7):d.toISOString().slice(0,10);};
 const ctx=vm.createContext({Date:FixedDate,Utilities:{formatDate},PropertiesService:{getScriptProperties:()=>({getProperty:()=>null})},SpreadsheetApp:{openById:()=>({getSheetByName:()=>({getLastRow:()=>1})})},STAFF_SHEET_ID:'fixture'});
@@ -41,11 +41,13 @@ test('period bounds support year rollover and yesterday',()=>{assert.equal(front
   front.api=()=>Promise.resolve({ok:true,days:[]});front.loadPeriodPL({range:'today'},null);await new Promise(setImmediate);
   test('legacy finance schema never implies verified profit',()=>assert(slot.innerHTML.includes('قيد المراجعة')));
   const worker=read('worker/worker.js').replace('export default {','var worker = {');let replies=[],events=[];
-  const w=vm.createContext({Response,URL,URLSearchParams,TextEncoder,crypto,Date,Map,fetch:async url=>{events.push(String(url));return new Response(JSON.stringify(replies.shift()||{ok:false,lockError:true}));}});vm.runInContext(worker,w);
+  const w=vm.createContext({Response,URL,URLSearchParams,TextEncoder,crypto,Date:Object.assign(function(){return new Date();},{now:()=>Date.now()+SHIFT}),Map,fetch:async url=>{events.push(String(url));return new Response(JSON.stringify(replies.shift()||{ok:false,lockError:true}));}});vm.runInContext(worker,w);
   const run=(pin)=>w.worker.fetch(new Request('https://fixture.test/?action=getProfitLoss'+(pin?'&pin='+pin:'')),{}, {waitUntil:p=>p});
   test('worker code syntax',()=>new vm.Script(worker));
   let res=await run('');test('worker refuses unauthenticated cache read without contacting origin',()=>{assert.equal(events.length,0);});assert.equal((await res.json()).lockError,true);
   replies=[{ok:true},{ok:true,total_profit:1}];res=await run('fixture-pin');assert.equal((await res.json()).total_profit,1);
-  replies=[{ok:false,lockError:true}];res=await run('fixture-pin');test('revoked PIN cannot retrieve previously cached financial response',()=>assert.equal(res.status,200));assert.equal((await res.json()).lockError,true);
+  await new Promise(r=>setTimeout(r,10));events.length=0;res=await run('fixture-pin');test('approved PIN reuses cached answer without contacting origin',()=>assert.equal(events.length,0));assert.equal((await res.json()).total_profit,1);
+  res=await run('other-pin');test('unknown PIN is still checked with origin and refused',()=>assert.equal(events.length,1));assert.equal((await res.json()).lockError,true);
+  SHIFT=5*60*1000+1;replies=[{ok:false,lockError:true}];res=await run('fixture-pin');test('revoked PIN cannot retrieve cached financial response after the 5-minute window',()=>assert.equal(res.status,200));assert.equal((await res.json()).lockError,true);
   console.log(count,'dashboard review checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

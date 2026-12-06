@@ -244,6 +244,7 @@ function callsList_() {
       if (c.is_blocked) blocked[k] = 1;
     });
   } catch (e) {}
+  var top = callsTopItems_();
   var chronic = callsChronic_(), C = CALLS_CFG_, todayN = dayNum_(cairoDay_(0)), rows = [], rest = [], evMap = {};
   eventRows_().forEach(function (r) {
     var k = last10_(r[2]); if (k.length !== 10) return;
@@ -255,7 +256,7 @@ function callsList_() {
     var a = vis.customers[ph], k = last10_(ph);
     if (k.length < 10 || blocked[k] || !a.l) return;
     var d = todayN - dayNum_(a.l);
-    var row = { n: names[k] || '', p: '0' + k, l: a.l, d: d, v: a.v, s: a.s, m: [], o: [], c: 2, b: 0, vip: a.s >= C.lapsed.vipSpend ? 1 : 0 };
+    var row = { n: names[k] || '', p: '0' + k, l: a.l, d: d, v: a.v, s: a.s, m: [], o: top[k] || [], c: 2, b: 0, vip: a.s >= C.lapsed.vipSpend ? 1 : 0 };
     var ch = chronic[k];
     if (ch && dayNum_(a.l) <= ch.x) {                       /* لسه ماشتراش بعد آخر مرة */
       row.t = 1; row.c = 1; row.m = ch.m; rows.push(row); delete evMap[k]; return;
@@ -263,6 +264,7 @@ function callsList_() {
     if (evMap[k]) { evMap[k].v = a.v; evMap[k].s = a.s; evMap[k].vip = row.vip; if (a.l > evMap[k].reg) evMap[k].bought = 1; return; }
     if (d >= C.lapsed.minDays && a.v >= C.lapsed.minVisits) { row.t = 2; rest.push(row); }
   });
+  Object.keys(evMap).forEach(function (k) { if (top[k] && !evMap[k].o.length) evMap[k].o = top[k]; });
   var evList = [];
   Object.keys(evMap).forEach(function (k) { var e = evMap[k]; if (!e.bought && !blocked[k]) { delete e.bought; delete e.reg; evList.push(e); } });
   evList.sort(function (x, y) { return y.d - x.d; });
@@ -308,6 +310,32 @@ function callsVisits_() {
   });
   Object.keys(cur).forEach(function (ph) { if (cur[ph].s % 1) cur[ph] = { v: cur[ph].v, n: cur[ph].n, s: Math.round(cur[ph].s), l: cur[ph].l }; });
   return { ok: true, customers: cur, missingDays: 0 };
+}
+
+/* أكتر 3 أصناف اشتراها كل عميل في آخر 120 يوم (من شيت «أصناف يومية»). بيتحسب مرة في اليوم */
+function callsTopItems_() {
+  var today = cairoDay_(0), ck = 'fx_calltop_' + today, hit = fxCacheGet_(ck);
+  if (hit) return hit;
+  var cnt = {}, out = {};
+  try {
+    var sh = SpreadsheetApp.openById(STAFF_SHEET_ID).getSheetByName(ITEMS_SHEET);
+    if (!sh || sh.getLastRow() < 2) return {};
+    var seen = {};
+    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
+      var d = String(r[0]).substring(0, 10);
+      if (seen[d]) return; seen[d] = 1;
+      var map; try { map = JSON.parse(r[1] || '{}'); } catch (e) { return; }
+      Object.keys(map).forEach(function (ph) {
+        var c = cnt[ph] || (cnt[ph] = {});
+        (map[ph] || []).forEach(function (it) { c[it] = (c[it] || 0) + 1; });
+      });
+    });
+  } catch (e) { return {}; }
+  Object.keys(cnt).forEach(function (ph) {
+    out[ph] = Object.keys(cnt[ph]).sort(function (a, b) { return cnt[ph][b] - cnt[ph][a]; }).slice(0, 3);
+  });
+  fxCachePut_(ck, out, 21600);
+  return out;
 }
 
 /* مفتاح كل رقم في الزيارات (عشان نعرف مين رجع اشترى بعد المكالمة). متخزن 6 ساعات */

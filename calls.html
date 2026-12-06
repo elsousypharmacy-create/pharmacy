@@ -66,7 +66,9 @@ button{touch-action:manipulation}
 .sync.ok{background:var(--ok-bg);color:var(--ok)} .sync.wait{background:var(--warn-bg);color:var(--warn)}
 .staffrow{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px;color:var(--muted)}
 .staffrow b{color:var(--ink);font-weight:600}
-select#tier{border:0;background:var(--soft);color:var(--accent);font-weight:600;font-size:15px;border-radius:8px;padding:6px 10px;min-height:34px;max-width:55%}
+.filters{display:flex;gap:8px}
+.filters select{flex:1;min-width:0}
+select#tier,select#period{border:0;background:var(--soft);color:var(--accent);font-weight:600;font-size:15px;border-radius:8px;padding:6px 10px;min-height:34px;}
 .staffbox{background:var(--card);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;font-size:15px}
 .staffbox input{flex:1;border:0;background:var(--soft);border-radius:10px;padding:10px 12px;min-width:0}
 .notice{background:var(--warn-bg);color:var(--warn);border-radius:12px;padding:10px 14px;font-size:15px}
@@ -178,6 +180,7 @@ textarea::placeholder{color:var(--muted)}
 .row>div:first-child{min-width:0;flex:1}
 .row .rn{font-weight:400;font-size:17px;overflow-wrap:anywhere}
 .row .rs{color:var(--muted);font-size:13px;direction:ltr;unicode-bidi:isolate;text-align:right}
+.row .its{direction:ltr;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .nt{direction:rtl;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .empty{padding:40px 16px;text-align:center;color:var(--muted);font-size:15px;line-height:1.6}
 .empty b{color:var(--ink);font-size:20px;font-weight:600}
@@ -193,7 +196,8 @@ textarea::placeholder{color:var(--muted)}
     <header class="brand"><div class="mark"><img alt="صيدلية السوسي" src="icon-192.png?v=2" width="34" height="34"></div><h1>متابعة العملاء</h1></header>
     <span id="sync" class="sync">…</span>
   </div>
-  <div class="staffrow"><span>باسم: <b id="staffnow">—</b> <button class="lnk" onclick="askStaff()">غيّر</button></span><select id="tier" aria-label="الشريحة"></select></div>
+  <div class="staffrow"><span>باسم: <b id="staffnow">—</b> <button class="lnk" onclick="askStaff()">غيّر</button></span></div>
+  <div class="filters"><select id="tier" aria-label="الشريحة"></select><select id="period" aria-label="مدة الغياب"></select></div>
   <div id="staffbox" class="staffbox" hidden><label for="staffin">اسمك (عشان النتايج تتسجل باسمك)</label><div style="display:flex;gap:8px"><input id="staffin" placeholder="اسم الموظفة" maxlength="40"><button class="btn primary" onclick="saveStaff()">حفظ</button></div></div>
   <div id="notice" class="notice" hidden></div>
   <section class="goal" id="goal" aria-label="هدف النهارده">
@@ -218,7 +222,7 @@ const VIEWS = [['queue','الدور'],['later','مواعيد'],['noanswer','مر
 const VIEW_T = {blocked:'المحظورين'};
 const EXPIRE = 60*86400000;
 /* S.cur = العميل المفتوح (ثابت لحد ما الموظف يتحرك). S.ask = سؤال بعد الحالة: outcome / later */
-const S = {view:'queue', tier:0, cur:null, ask:null, hist:[], skip:new Set(), calls:{}, holds:{}, q:'', target:30};
+const S = {view:'queue', tier:0, period:(()=>{ try{ return localStorage.getItem('calls-period') || '30-90'; }catch(e){ return '30-90'; } })(), cur:null, ask:null, hist:[], skip:new Set(), calls:{}, holds:{}, q:'', target:30};
 const $ = id => document.getElementById(id);
 const key = p => 'p'+p;
 const fmt = n => Number(n).toLocaleString('en-US');
@@ -384,9 +388,9 @@ function showNotice(t){ const n=$('notice'); n.textContent=t; n.hidden=!t; }
 const rec = p => S.calls[key(p)] || null;
 const stat = p => (rec(p)||{}).status || '';
 const byPhone = p => DATA.find(r => r.p === p);
-function theQueue(){ return F.queue(DATA, rec, {now:Date.now(), tier:S.tier, heldByOther:p => !!holder(p) && p !== S.cur}); }
+function theQueue(){ return F.queue(DATA, rec, {now:Date.now(), tier:S.tier, period:S.period, heldByOther:p => !!holder(p) && p !== S.cur}); }
 function listFor(view){
-  const inTier = r => !S.tier || r.t === S.tier;
+  const inTier = r => (!S.tier || r.t === S.tier) && F.inPeriod(r, S.period);
   const now = Date.now();
   if(view==='later') return DATA.filter(r => inTier(r) && stat(r.p)==='later').sort((a,b)=>((rec(a.p).due||0)-(rec(b.p).due||0)));
   if(view==='noanswer') return DATA.filter(r => inTier(r) && stat(r.p)==='noanswer').sort((a,b)=>F.tries(rec(b.p))-F.tries(rec(a.p)) || (rec(a.p).at-rec(b.p).at));
@@ -430,7 +434,9 @@ function renderTop(){
   $('goal').classList.toggle('met', mine >= S.target);
   $('pdone').textContent = fmt(c.done); $('ptotal').textContent = fmt(c.base);
   $('pextra').textContent = (c.wrong ? 'رقم غلط '+fmt(c.wrong) : '') + (c.gaveUp ? (c.wrong?' · ':'')+'مردش 3 مرات '+fmt(c.gaveUp) : '');
-  const counts = {queue: theQueue().length, later: c.later, noanswer: c.noanswer, done: c.done + c.wrong, all: c.total};
+  const q0 = S.q; S.q = '';
+  const counts = {queue: theQueue().length, later: listFor('later').length, noanswer: listFor('noanswer').length, done: listFor('done').length, all: listFor('all').length};
+  S.q = q0;
   const box = $('views'); box.textContent = '';
   S.blockedN = c.blocked;
   for(const [k,t] of VIEWS){
@@ -447,8 +453,14 @@ function renderTop(){
     for(const t of [1,2,3]) sel.append(new Option(TIERS[t].n, String(t)));
     sel.onchange = () => { S.tier = Number(sel.value); S.skip.clear(); if(S.view==='queue' && S.cur && byPhone(S.cur) && S.tier && byPhone(S.cur).t!==S.tier) S.cur = null; render(true); };
   }
-  for(const o of sel.options){ const t = Number(o.value); if(t) o.textContent = TIERS[t].n+' ('+DATA.filter(r=>r.t===t && F.bucket(rec(r.p),Date.now())!==null).length+')'; }
+  for(const o of sel.options){ const t = Number(o.value); if(t) o.textContent = TIERS[t].n+' ('+DATA.filter(r=>r.t===t && F.inPeriod(r,S.period) && F.bucket(rec(r.p),Date.now())!==null).length+')'; }
   sel.value = String(S.tier);
+  const per = $('period');
+  if(!per.options.length){
+    per.append(new Option('غايب 30–90 يوم', '30-90'), new Option('غايب أكتر من 90 يوم', '90-'), new Option('كل المدد', 'all'));
+    per.onchange = () => { S.period = per.value; try{ localStorage.setItem('calls-period', S.period); }catch(e){} S.skip.clear(); if(S.view==='queue' && S.cur && byPhone(S.cur) && !F.inPeriod(byPhone(S.cur), S.period)) S.cur = null; render(true); };
+  }
+  per.value = S.period;
 }
 function statusLine(r){
   const v = rec(r.p); if(!v || !v.status) return null;
@@ -511,7 +523,7 @@ function card(r){
     s.append(ul); c.append(s);
   }
   if(r.o && r.o.length){
-    const s = el('div','sec'); s.append(el('h3',null,'أكتر حاجات كان بيشتريها'));
+    const s = el('div','sec'); s.append(el('h3',null,'أكتر حاجات بيشتريها (آخر 4 شهور)'));
     const ul = el('ul','list'); r.o.forEach(n=>{ const li=el('li'); li.append(el('span','en',n)); ul.append(li); });
     s.append(ul); c.append(s);
   }
@@ -630,6 +642,8 @@ function renderList(main){
     const b = el('button','row'); const v = rec(r.p) || {};
     const left = el('div');
     left.append(el('div','rn',r.n||'بدون اسم'), el('div','rs',r.p+' · '+r.d+' يوم'));
+    const items = (r.m && r.m.length) ? r.m.map(x=>x[0]) : (r.o || []);
+    if(items.length) left.append(el('div','rs its', items.join(' · ')));
     if(v.note) left.append(el('div','rs nt','📝 '+v.note));
     const right = el('div','chips');
     if(v.status){

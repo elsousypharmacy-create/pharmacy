@@ -32,4 +32,8 @@ const c = F.counts(data.concat([{ p: 'z', t: 2 }]), p => p === 'z' ? { status: '
 assert.deepStrictEqual([c.total, c.done, c.wrong, c.blocked, c.base, c.gaveUp, c.laterDue, c.fresh], [8, 1, 1, 1, 7, 1, 1, 1], 'العدّادات (الرقم الغلط مش إنجاز)');
 const ps = F.laterPresets(now);
 assert.strictEqual(ps.length, 3); ps.forEach(x => assert.ok(x.at > now, x.k + ' في المستقبل'));
+const pd = [{p:'x',t:2,d:45},{p:'y',t:2,d:120},{p:'z',t:1,d:200},{p:'w',t:2,d:20}];
+assert.deepStrictEqual(F.queue(pd, () => null, { now, period: '30-90' }).map(r => r.p), ['x', 'z'], 'فلتر 30–90 يوم (المزمن دايماً ظاهر)');
+assert.deepStrictEqual(F.queue(pd, () => null, { now, period: '90-' }).map(r => r.p), ['y', 'z'], 'فلتر أكتر من 90');
+assert.deepStrictEqual(F.queue(pd, () => null, { now, period: 'all' }).map(r => r.p), ['x', 'y', 'z', 'w'], 'كل المدد');
 console.log('calls-flow: all tests passed');

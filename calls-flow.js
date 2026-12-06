@@ -34,11 +34,21 @@
   }
   function waLink(r) { return 'https://wa.me/20' + String(r.p).replace(/\D/g, '').slice(-10) + '?text=' + encodeURIComponent(waText(r)); }
 
-  /* opt: { now, tier, heldByOther(phone) } — بيرجع صفوف العملاء بالترتيب */
+  /* فلتر المدة بيأثر على «باقي الغايبين» بس (المزمن والإيفنت دايماً ظاهرين).
+     period: '30-90' | '90-' | 'all' */
+  var PERIODS = { '30-90': [30, 90], '90-': [91, 100000], all: null };
+  function inPeriod(r, period) {
+    var b = PERIODS[period || 'all'];
+    if (!b || r.t !== 2) return true;
+    return r.d >= b[0] && r.d <= b[1];
+  }
+
+  /* opt: { now, tier, period, heldByOther(phone) } — بيرجع صفوف العملاء بالترتيب */
   function queue(data, recOf, opt) {
     var now = opt.now, items = [];
     data.forEach(function (r, i) {
       if (opt.tier && r.t !== opt.tier) return;
+      if (!inPeriod(r, opt.period)) return;
       var rec = recOf(r.p), b = bucket(rec, now);
       if (b === null) return;
       if (opt.heldByOther && opt.heldByOther(r.p)) return;
@@ -86,6 +96,6 @@
     return c;
   }
 
-  var api = { RETRY_MS: RETRY_MS, MAX_TRIES: MAX_TRIES, tries: tries, bucket: bucket, todayCount: todayCount, waText: waText, waLink: waLink, queue: queue, nextTries: nextTries, laterPresets: laterPresets, counts: counts };
+  var api = { PERIODS: PERIODS, inPeriod: inPeriod, RETRY_MS: RETRY_MS, MAX_TRIES: MAX_TRIES, tries: tries, bucket: bucket, todayCount: todayCount, waText: waText, waLink: waLink, queue: queue, nextTries: nextTries, laterPresets: laterPresets, counts: counts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CallsFlow = api;
 })(this);

@@ -90,22 +90,42 @@ async function read(u, env, ctx, action) {
 }
 
 /* حفظ نتيجة مكالمة: بتتكتب في Google، وبعدين النسخة السريعة بتتعدّل فورًا عشان باقي الموظفين يشوفوها */
+const CALL_OUT = { back: 1, order: 1, upset: 1, noneed: 1 };
+const HOLD_MS = 5 * 60000;
+async function patchCalls(env, fn) {
+  try {
+    const row = await sGet(env, 'action=callsGet');
+    if (!row) return;
+    const j = JSON.parse(row.body); j.calls = j.calls || {}; j.holds = j.holds || {};
+    fn(j);
+    const now = Date.now();
+    for (const k in j.holds) if (!j.holds[k] || j.holds[k].until <= now) delete j.holds[k];
+    await put(env, 'action=callsGet', JSON.stringify(j), row.at);
+  } catch (e) {}
+}
 async function callsSet(u, env) {
   const p = u.searchParams, key = p.get('key') || '', status = p.get('status') || '';
   if (!/^[0-9a-f]{16,64}$/.test(key) || (status && !CALL_ST[status])) return out(JSON.stringify({ ok: false, error: 'طلب غلط' }));
   const t = await gas(gasQs(u));
   let ok = false; try { ok = JSON.parse(t).ok === true; } catch (e) {}
-  if (ok) {
-    try {
-      const row = await sGet(env, 'action=callsGet');
-      if (row) {
-        const j = JSON.parse(row.body); j.calls = j.calls || {};
-        if (status) j.calls[key] = { status, note: (p.get('note') || '').slice(0, 500), at: Date.now(), by: (p.get('by') || '').trim().slice(0, 40) };
-        else delete j.calls[key];
-        await put(env, 'action=callsGet', JSON.stringify(j), row.at);
-      }
-    } catch (e) {}
-  }
+  if (ok) await patchCalls(env, j => {
+    delete j.holds[key];
+    if (!status) { delete j.calls[key]; return; }
+    const v = { status, note: (p.get('note') || '').slice(0, 500), at: Date.now(), by: (p.get('by') || '').trim().slice(0, 40) };
+    const n = Math.floor(Number(p.get('n')) || 0), due = Math.floor(Number(p.get('due')) || 0), o = p.get('out') || '';
+    if (status === 'noanswer' && n >= 1 && n <= 20) v.n = n;
+    if (status === 'later' && due > 0) v.due = due;
+    if (status === 'done' && CALL_OUT[o]) v.out = o;
+    j.calls[key] = v;
+  });
+  return out(t);
+}
+/* حجز عميل للموظف اللي فاتحه (عشان محدش تاني يكلمه في نفس الوقت) */
+async function callsHold(u, env) {
+  const p = u.searchParams, key = p.get('key') || '', by = (p.get('by') || '').trim().slice(0, 40);
+  if (!/^[0-9a-f]{16,64}$/.test(key)) return out(JSON.stringify({ ok: false, error: 'طلب غلط' }));
+  await patchCalls(env, j => { if (by) j.holds[key] = { by, until: Date.now() + HOLD_MS }; else delete j.holds[key]; });
+  const t = await gas(gasQs(u));
   return out(t);
 }
 
@@ -120,6 +140,7 @@ export default {
       if (action === 'ping') return out(JSON.stringify({ ok: true, fast: true, db: !!env.DB, mem: MEM.size, v: 2 }));
       try {
         if (action === 'callsSet') return await callsSet(u, env);
+        if (action === 'callsHold') return await callsHold(u, env);
         if (action && TTL[action]) return await read(u, env, ctx, action);
       } catch (e) {
         return out(JSON.stringify({ ok: false, proxyError: true, error: 'السيرفر السريع مش متاح' }), null, 502);

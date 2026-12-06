@@ -44,6 +44,7 @@ function doGet(e) {
   if (action === 'callsList') return jsonResponseStaff(callsList_());
   if (action === 'callsGet') return jsonResponseStaff(callsGet_());
   if (action === 'callsSet') return jsonResponseStaff(callsSet_(e.parameter));
+  if (action === 'callsHold') return jsonResponseStaff(callsHold_(e.parameter));
   if (action === 'getBotSettings') return jsonResponseStaff(getBotSettings());
   if (action === 'getExpReviews') return jsonResponseStaff(getExpReviews());
   if (action === 'serverUpdateInfo') return jsonResponseStaff(serverUpdateInfo());

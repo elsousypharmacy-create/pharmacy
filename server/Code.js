@@ -69,6 +69,7 @@ function doGet(e) {
   if (action === 'callsList') return jsonResponseStaff(callsList_());
   if (action === 'callsGet') return jsonResponseStaff(callsGet_());
   if (action === 'callsSet') return jsonResponseStaff(callsSet_(e.parameter));
+  if (action === 'callsHold') return jsonResponseStaff(callsHold_(e.parameter));
   if (action === 'getBotSettings') return jsonResponseStaff(getBotSettings());
   if (action === 'getExpReviews') return jsonResponseStaff(getExpReviews());
   if (action === 'serverUpdateInfo') return jsonResponseStaff(serverUpdateInfo());
@@ -8495,28 +8496,72 @@ function getExpensesData(params) {
 // ==== MODULE 64_call_results: نتايج مكالمات المتابعة (calls.html) بتتشارك بين الموظفين ====
 // الشيت بيخزن مفتاح مشفّر للعميل (مش رقمه) + النتيجة + الملاحظة. من غير كلمة سر بقرار د. أحمد.
 var CALLS_SHEET = 'نتايج المتابعة';
-var CALL_STATUSES_ = { done: 1, noanswer: 1, later: 1, wrong: 1 };
+var CALL_STATUSES_ = { done: 1, noanswer: 1, later: 1, wrong: 1, blocked: 1 };
+/* نتيجة المكالمة بعد «اتكلمنا» */
+var CALL_OUTCOMES_ = { back: 1, order: 1, upset: 1, noneed: 1 };
+var CALLS_COLS_ = ['المفتاح', 'الحالة', 'ملاحظة', 'الوقت', 'الموظف', 'محاولات', 'الميعاد', 'نتيجة المكالمة'];
+var CALLS_HOLD_MS_ = 5 * 60000;   /* العميل محجوز للموظف اللي فاتحه 5 دقايق */
 
 function callsSheet_() {
-  var sh = getOrCreateSheet_(CALLS_SHEET, ['المفتاح', 'الحالة', 'ملاحظة', 'الوقت', 'الموظف']);
-  if (sh.getLastColumn() < 5) sh.getRange(1, 5).setValue('الموظف');
+  var sh = getOrCreateSheet_(CALLS_SHEET, CALLS_COLS_);
+  if (sh.getLastColumn() < CALLS_COLS_.length) {
+    callsBackupOnce_(sh);
+    sh.getRange(1, 1, 1, CALLS_COLS_.length).setValues([CALLS_COLS_]);
+  }
   return sh;
+}
+
+/* نسخة احتياطية مرة واحدة قبل إضافة الأعمدة الجديدة (القديم مابيتعدّلش) */
+function callsBackupOnce_(sh) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    if (props.getProperty('CALLS_BACKUP_V2')) return;
+    var name = CALLS_SHEET + ' — نسخة قبل التحديث';
+    var ss = sh.getParent();
+    if (!ss.getSheetByName(name)) sh.copyTo(ss).setName(name);
+    props.setProperty('CALLS_BACKUP_V2', String(Date.now()));
+  } catch (e) {}
+}
+
+function callsHolds_() {
+  var out = {}, now = Date.now();
+  try {
+    var h = JSON.parse(CacheService.getScriptCache().get('calls_holds') || '{}');
+    Object.keys(h).forEach(function (k) { if (h[k] && h[k].until > now) out[k] = h[k]; });
+  } catch (e) {}
+  return out;
 }
 
 function callsGet_() {
   var sh = callsSheet_(), n = sh.getLastRow(), out = {};
-  if (n < 2) return { ok: true, calls: out };
-  sh.getRange(2, 1, n - 1, 5).getValues().forEach(function (r) {
-    if (r[0] && r[1]) out[String(r[0])] = { status: String(r[1]), note: String(r[2] || ''), at: Number(r[3]) || 0, by: String(r[4] || '') };
-  });
-  return { ok: true, calls: out };
+  if (n >= 2) {
+    sh.getRange(2, 1, n - 1, CALLS_COLS_.length).getValues().forEach(function (r) {
+      if (!r[0] || !r[1]) return;
+      var v = { status: String(r[1]), note: String(r[2] || ''), at: Number(r[3]) || 0, by: String(r[4] || '') };
+      if (Number(r[5])) v.n = Number(r[5]);
+      if (Number(r[6])) v.due = Number(r[6]);
+      if (r[7]) v.out = String(r[7]);
+      out[String(r[0])] = v;
+    });
+  }
+  return { ok: true, calls: out, holds: callsHolds_() };
+}
+
+/* بيانات النتيجة بعد التنضيف: نفس الشكل في السيرفر والـ Worker والصفحة */
+function callsClean_(p) {
+  var status = String(p.status || '');
+  var n = Math.floor(Number(p.n) || 0), due = Math.floor(Number(p.due) || 0), out = String(p.out || '');
+  if (status !== 'noanswer' || n < 1 || n > 20) n = '';
+  if (status !== 'later' || due < Date.now() - 86400000 || due > Date.now() + 90 * 86400000) due = '';
+  if (status !== 'done' || !CALL_OUTCOMES_[out]) out = '';
+  return { status: status, note: String(p.note || '').slice(0, 500), by: String(p.by || '').trim().slice(0, 40), n: n, due: due, out: out };
 }
 
 function callsSet_(p) {
   var key = String(p.key || '');
   if (!/^[0-9a-f]{16,64}$/.test(key)) return { ok: false, error: 'مفتاح غلط' };
-  var status = String(p.status || '');
-  if (status && !CALL_STATUSES_[status]) return { ok: false, error: 'حالة غلط' };
+  var c = callsClean_(p);
+  if (c.status && !CALL_STATUSES_[c.status]) return { ok: false, error: 'حالة غلط' };
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     var sh = callsSheet_(), n = sh.getLastRow(), row = 0;
@@ -8524,11 +8569,29 @@ function callsSet_(p) {
       var keys = sh.getRange(2, 1, n - 1, 1).getValues();
       for (var i = 0; i < keys.length; i++) if (String(keys[i][0]) === key) { row = i + 2; break; }
     }
-    if (!status) { if (row) sh.deleteRow(row); return { ok: true }; }
-    var vals = [[key, status, String(p.note || '').slice(0, 500), Date.now(), String(p.by || '').trim().slice(0, 40)]];
-    if (row) sh.getRange(row, 1, 1, 5).setValues(vals); else sh.appendRow(vals[0]);
+    callsHoldSet_(key, '');   /* النتيجة اتسجلت: الحجز خلص */
+    if (!c.status) { if (row) sh.deleteRow(row); return { ok: true }; }
+    var vals = [[key, c.status, c.note, Date.now(), c.by, c.n, c.due, c.out]];
+    if (row) sh.getRange(row, 1, 1, CALLS_COLS_.length).setValues(vals); else sh.appendRow(vals[0]);
     return { ok: true };
   } finally { lock.releaseLock(); }
+}
+
+/* حجز عميل لموظف (by فاضي = فك الحجز). بيتخزن في الكاش بس، مش في الشيت */
+function callsHoldSet_(key, by) {
+  var cache = CacheService.getScriptCache(), h = {};
+  try { h = JSON.parse(cache.get('calls_holds') || '{}'); } catch (e) {}
+  var now = Date.now();
+  Object.keys(h).forEach(function (k) { if (!h[k] || h[k].until <= now) delete h[k]; });
+  if (by) h[key] = { by: by, until: now + CALLS_HOLD_MS_ }; else if (h[key]) delete h[key]; else return;
+  cache.put('calls_holds', JSON.stringify(h), 21600);
+}
+function callsHold_(p) {
+  var key = String(p.key || ''), by = String(p.by || '').trim().slice(0, 40);
+  if (!/^[0-9a-f]{16,64}$/.test(key)) return { ok: false, error: 'مفتاح غلط' };
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return { ok: false, error: 'مشغول' };
+  try { callsHoldSet_(key, by); return { ok: true, holds: callsHolds_() }; } finally { lock.releaseLock(); }
 }
 
 /* ═══ قايمة المتابعة الحية: العملاء بيدخلوا ويخرجوا لوحدهم من المبيعات ═══
@@ -8724,7 +8787,7 @@ function callsReport_() {
       staff[who] = staff[who] || { name: who, n: 0, done: 0 };
       staff[who].n++; if (v.status === 'done') staff[who].done++;
     }
-    recent.push({ n: r ? r.n : '', p: r ? r.p : '', t: r ? r.t : 0, status: v.status, note: v.note, at: v.at, by: v.by, out: r ? 0 : 1 });
+    recent.push({ n: r ? r.n : '', p: r ? r.p : '', t: r ? r.t : 0, status: v.status, note: v.note, at: v.at, by: v.by, out: r ? 0 : 1, res: v.out || '', tries: v.n || 0 });
   });
   recent.sort(function (a, b) { return b.at - a.at; });
   /* لسه محدش كلمهم: اللي في القايمة وماعندهمش نتيجة */

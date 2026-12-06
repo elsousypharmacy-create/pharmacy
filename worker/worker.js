@@ -65,12 +65,36 @@ async function refresh(env, k, qs, now) {
   try { const t = await gas(qs); if (goodBody(t)) await put(env, k, t); } catch (e) { if (m) m.ref = 0; }
 }
 
+/* الرقم السري الصح بيتفتكر في ذاكرة الـ Worker بس (مش في D1)، بدل ما نسأل Google مع كل طلب.
+   لو التأكيد أقدم من 30 ثانية بنعيد السؤال في الخلفية، فالرقم اللي اتلغى بيترفض في خلال ثواني.
+   ولو أقدم من 10 دقايق بنستنى Google الأول. */
+const AUTH_MS = 10 * 60000, AUTH_RECHECK_MS = 30000;
+const AUTH = new Map(), AUTH_BUSY = new Set();
+async function authCheck(k, pin) {
+  const auth = JSON.parse(await gas('action=dashboardAuth&pin=' + encodeURIComponent(pin)));
+  if (auth.ok) { AUTH.set(k, Date.now()); if (AUTH.size > 50) AUTH.delete(AUTH.keys().next().value); }
+  else AUTH.delete(k);
+  return auth;
+}
+async function authOk(pin, ctx) {
+  const k = await sha('auth|' + pin), now = Date.now(), at = AUTH.get(k);
+  if (at && now - at < AUTH_MS) {
+    if (now - at > AUTH_RECHECK_MS && !AUTH_BUSY.has(k)) {
+      AUTH_BUSY.add(k);
+      ctx.waitUntil(authCheck(k, pin).catch(() => {}).finally(() => AUTH_BUSY.delete(k)));
+    }
+    return null;
+  }
+  const auth = await authCheck(k, pin);
+  return auth.ok ? null : auth;
+}
+
 async function read(u, env, ctx, action) {
   if(action!=='callsGet' && action!=='callsList' && action!=='getShortages'){
     var pin=u.searchParams.get('pin')||'';
     if(!pin)return out(JSON.stringify({ok:false,lockError:true,error:'سجّل الدخول لعرض البيانات'}));
-    var auth=JSON.parse(await gas('action=dashboardAuth&pin='+encodeURIComponent(pin)));
-    if(!auth.ok)return out(JSON.stringify(auth));
+    var bad=await authOk(pin, ctx);
+    if(bad)return out(JSON.stringify(bad));
   }
   const qs = gasQs(u);
   const k = await cacheKey(u), now = Date.now();
@@ -80,7 +104,7 @@ async function read(u, env, ctx, action) {
     if (age < TTL[action] * 1000) return out(row.body, { 'x-cache': 'hit' });
     if (age < (MAX_STALE[action] || MAX_STALE_DEF) * 1000) {
       ctx.waitUntil(refresh(env, k, qs, now));
-      const b = row.body.charAt(0) === '{' ? '{"_stale":1,' + row.body.slice(1) : row.body;
+      const b = row.body.charAt(0) === '{' ? '{"_stale":1,"_age":' + Math.round(age / 1000) + ',' + row.body.slice(1) : row.body;
       return out(b, { 'x-cache': 'stale' });
     }
   }
@@ -139,7 +163,7 @@ export default {
       if (u.searchParams.get('hub.verify_token') === 'elsousy2026wa')
         return new Response(u.searchParams.get('hub.challenge') || '');
       const action = u.searchParams.get('action');
-      if (action === 'ping') return out(JSON.stringify({ ok: true, fast: true, db: !!env.DB, mem: MEM.size, v: 3 }));
+      if (action === 'ping') return out(JSON.stringify({ ok: true, fast: true, db: !!env.DB, mem: MEM.size, v: 4 }));
       try {
         if (action === 'callsSet') return await callsSet(u, env);
         if (action === 'callsHold') return await callsHold(u, env);

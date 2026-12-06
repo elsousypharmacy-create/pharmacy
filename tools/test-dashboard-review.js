@@ -41,11 +41,14 @@ test('period bounds support year rollover and yesterday',()=>{assert.equal(front
   front.api=()=>Promise.resolve({ok:true,days:[]});front.loadPeriodPL({range:'today'},null);await new Promise(setImmediate);
   test('legacy finance schema never implies verified profit',()=>assert(slot.innerHTML.includes('قيد المراجعة')));
   const worker=read('worker/worker.js').replace('export default {','var worker = {');let replies=[],events=[];
-  const w=vm.createContext({Response,URL,URLSearchParams,TextEncoder,crypto,Date,Map,fetch:async url=>{events.push(String(url));return new Response(JSON.stringify(replies.shift()||{ok:false,lockError:true}));}});vm.runInContext(worker,w);
+  let clock=0;const FakeDate=class extends Date{};FakeDate.now=()=>Date.now()+clock;const w=vm.createContext({Response,URL,URLSearchParams,TextEncoder,crypto,Date:FakeDate,Map,Set,fetch:async url=>{events.push(String(url));return new Response(JSON.stringify(replies.shift()||{ok:false,lockError:true}));}});vm.runInContext(worker,w);
   const run=(pin)=>w.worker.fetch(new Request('https://fixture.test/?action=getProfitLoss'+(pin?'&pin='+pin:'')),{}, {waitUntil:p=>p});
   test('worker code syntax',()=>new vm.Script(worker));
   let res=await run('');test('worker refuses unauthenticated cache read without contacting origin',()=>{assert.equal(events.length,0);});assert.equal((await res.json()).lockError,true);
   replies=[{ok:true},{ok:true,total_profit:1}];res=await run('fixture-pin');assert.equal((await res.json()).total_profit,1);
-  replies=[{ok:false,lockError:true}];res=await run('fixture-pin');test('revoked PIN cannot retrieve previously cached financial response',()=>assert.equal(res.status,200));assert.equal((await res.json()).lockError,true);
+  /* revoked PIN: the cached confirmation is re-checked in the background after 30 s, so the next request is refused */
+  clock+=31000;replies=[{ok:false,lockError:true},{ok:false,lockError:true}];res=await run('fixture-pin');await new Promise(r=>setTimeout(r,20));
+  res=await run('fixture-pin');test('revoked PIN cannot retrieve previously cached financial response',()=>assert.equal(res.status,200));assert.equal((await res.json()).lockError,true);
+  clock+=11*60000;replies=[{ok:false,lockError:true}];res=await run('fixture-pin');assert.equal((await res.json()).lockError,true);
   console.log(count,'dashboard review checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

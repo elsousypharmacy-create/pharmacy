@@ -805,7 +805,11 @@ var FAST_URL = 'https://wispy-cloud-00a7.elsousypharmacy.workers.dev/';
 var LEGACY_FAST_READ = { callsGet:1, callsList:1, callsReport:1, getHomeBundle:1, getStaffKPI:1, getSystemDailyTotals:1, getMonthTotalsRaw:1,
   getBotChats:1, getShortages:1, getStaffHub:1, getExpensesData:1, getSMSLogFast:1, getCustomers:1, getNewCustomersDetail:1,
   getHistory:1, getDebtsData:1, getProfitLoss:1, getInventoryAging:1 };
-var FAST_READ = {}; // Origin authorization; re-enable only after the secured Worker is deployed.
+/* القراية من السيرفر السريع: بيطلب الرقم السري (بيتأكد منه عند Google مرة كل 10 دقايق) وبيرد بآخر نسخة،
+   وبيحدّثها في الخلفية. بعد زرار «تحديث» بنقرا من Google مباشرة دقيقة ونص. */
+var FAST_READ = LEGACY_FAST_READ;
+var FAST_BYPASS_UNTIL = 0;
+var FAST_MAX_STALE_S = 1800; // نسخة أقدم من 30 دقيقة: نستنى Google، ولو وقع نعرض القديم
 var SHORTAGE_URL = 'https://script.google.com/macros/s/AKfycbyKMrAmkZ9Ipjgy59Kak2nUT0YsW0xfTWVjypo8J1Izaiof-qky7p2-Ebugx--HWjGK8A/exec';
 
 /* ═══════════ ١) القاموس ═══════════
@@ -1291,12 +1295,16 @@ function api_(action, params, base){
   var qs = '?action=' + action;
   for (var k in (params || {})) if (params[k] != null) qs += '&' + k + '=' + encodeURIComponent(params[k]);
   var slow = function(){ return fetch((base || SCRIPT_URL) + qs + '&_ts=' + Date.now(), { cache: 'no-store' }).then(function(r){ return r.json(); }); };
-  if (base || !FAST_URL || !FAST_READ[action]) return slow();
+  if (base || !FAST_URL || !FAST_READ[action] || Date.now() < FAST_BYPASS_UNTIL) return slow();
   var ctl = window.AbortController ? new AbortController() : null, tm = ctl && setTimeout(function(){ ctl.abort(); }, 30000);
   return fetch(FAST_URL + qs, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
     .then(function(r){ if (!r.ok) throw new Error('fast ' + r.status); return r.json(); })
-    .then(function(d){ clearTimeout(tm); return d; })
-    .catch(function(){ clearTimeout(tm); return slow(); });
+    .then(function(d){ clearTimeout(tm); if (d && d.proxyError) throw new Error('fast proxy'); return d; }, function(e){ clearTimeout(tm); throw e; })
+    .then(function(d){
+      if (d && d._stale && Number(d._age) > FAST_MAX_STALE_S) return slow().then(function(x){ return x && x.ok !== false ? x : d; }, function(){ return d; });
+      return d;
+    })
+    .catch(function(){ return slow(); });
 }
 function post(body){
   var send = function(b){ return fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify(b) }).then(function(r){ return r.json(); }); };
@@ -3141,6 +3149,7 @@ function refreshNow(){
   if(refreshButton)refreshButton.classList.add('refresh-spinning');
   refreshPending = apiFresh('refreshNow', {}).then(function(d){
     if (!d || d.ok === false || d.error) throw new Error((d && d.error) || 'refreshNow');
+    FAST_BYPASS_UNTIL = Date.now() + 90000;   /* بعد التحديث: الأرقام من Google مباشرة مش من النسخة المحفوظة */
     ['debts','sales','getShortages','getProfitLoss','getExpensesData'].forEach(function(k){
       try{ localStorage.removeItem(cacheKey(k, {})); }catch(e){}
     });

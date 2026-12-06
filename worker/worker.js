@@ -139,7 +139,7 @@ export default {
       if (u.searchParams.get('hub.verify_token') === 'elsousy2026wa')
         return new Response(u.searchParams.get('hub.challenge') || '');
       const action = u.searchParams.get('action');
-      if (action === 'ping') return out(JSON.stringify({ ok: true, fast: true, db: !!env.DB, mem: MEM.size, v: 2 }));
+      if (action === 'ping') return out(JSON.stringify({ ok: true, fast: true, db: !!env.DB, mem: MEM.size, v: 3 }));
       try {
         if (action === 'callsSet') return await callsSet(u, env);
         if (action === 'callsHold') return await callsHold(u, env);

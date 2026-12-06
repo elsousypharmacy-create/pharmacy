@@ -5756,6 +5756,7 @@ function callsHtml(d){
     ? '<div class="state err">تعذر تحميل المتابعة <button class="retry" onclick="CUST.callsErr=false;loadCustCalls();drawCustomers(CUST.list,document.getElementById(\'p-cust\'))">' + tr('retry') + '</button></div>'
     : '<div class="state"><div class="spin"></div></div>';
   var ST = { done:'اتكلمنا', noanswer:'مردش', later:'موعد تاني', wrong:'رقم غلط', blocked:'محظور' };
+  var RES = { back:'هيرجع يشتري', order:'طلب أوردر', upset:'زعلان', noneed:'مش محتاج' };
   var TONE = { done:'ok', noanswer:'warn', later:'brand', wrong:'bad', blocked:'bad' };
   var html = vitals('متابعة المكالمات', 'اليوم', [
     { value: num(d.today.done), label: 'اتكلمنا', tone: 'ok' },
@@ -5768,14 +5769,32 @@ function callsHtml(d){
     row('باقي الغايبين', null, ltr(num(d.tiers[2] || 0))) +
     row('ايفنت المعاشات', null, ltr(num(d.tiers[3] || 0))) +
     row('إجمالي القايمة', null, ltr(num(d.total))));
-  if ((d.staff || []).length) html += card('مكالمات اليوم حسب الموظفة', null,
-    d.staff.map(function(s){ return row(s.name, 'اتكلمنا ' + ltr(num(s.done)), ltr(num(s.n))); }).join(''));
+  var tgt = d.target || 0;
+  if ((d.staff || []).length) html += card('مكالمات اليوم حسب الموظفة', tgt ? 'الهدف ' + num(tgt) + ' مكالمة لكل موظفة' : null,
+    d.staff.map(function(s){ return row(s.name, 'اتكلمنا ' + ltr(num(s.done)) + ' · مردش ' + ltr(num(s.noanswer || 0)),
+      tgt ? badge(ltr(num(s.n) + '/' + num(tgt)), s.n >= tgt ? 'ok' : 'warn') : ltr(num(s.n))); }).join(''));
+  /* هل المكالمات بتجيب نتيجة؟ آخر 30 يوم: العميل اشترى في يوم بعد يوم المكالمة */
+  var cv = d.conv30, oc = d.outcomes30;
+  if (cv && cv.done) {
+    var pct = Math.round(cv.back / cv.done * 100);
+    html += card('المكالمات جابت نتيجة؟', 'آخر 30 يوم · «رجع اشترى» = اشترى في يوم بعد المكالمة',
+      row('اتكلمنا مع', null, ltr(num(cv.done)) + ' عميل') +
+      row('رجع اشترى بعد المكالمة', null, badge(ltr(num(cv.back) + ' · ' + pct + '%'), pct >= 20 ? 'ok' : 'warn')) +
+      (oc ? rowLite('قال هيرجع يشتري', null, ltr(num(oc.back))) + rowLite('طلب أوردر', null, ltr(num(oc.order))) +
+            rowLite('زعلان من حاجة', null, ltr(num(oc.upset))) + rowLite('مش محتاج دلوقتي', null, ltr(num(oc.noneed))) +
+            (oc.none ? rowLite('من غير نتيجة', null, ltr(num(oc.none))) : '') : '') +
+      (d.wa30 ? rowLite('اتبعتلهم واتساب بعد ما مردوش', null, ltr(num(d.wa30))) : '') +
+      (d.visitsOk === false ? '<div class="state err">بيانات المبيعات مش كاملة، الرقم ممكن يكون أقل من الحقيقة</div>' : ''));
+    if ((d.staff30 || []).length) html += card('النتيجة حسب الموظفة', 'آخر 30 يوم',
+      d.staff30.map(function(s){ var p = s.done ? Math.round(s.back / s.done * 100) : 0;
+        return row(s.name, 'اتكلمت مع ' + ltr(num(s.done)), ltr(num(s.back) + ' رجعوا · ' + p + '%')); }).join(''));
+  }
   html += card('الإجمالي', 'من أول ما بدأت المتابعة',
     Object.keys(ST).map(function(k){ return rowLite(ST[k], null, ltr(num(d.all[k] || 0))); }).join(''));
   html += card('آخر النتايج والملاحظات', null, (d.recent || []).length ? d.recent.map(function(r){
     var when = r.at ? new Date(r.at).toLocaleString('ar-EG-u-nu-latn', { day:'numeric', month:'numeric', hour:'numeric', minute:'2-digit' }) : '';
     return row((r.n || r.p || 'عميل خرج من القايمة'),
-      esc(when) + (r.by ? ' · ' + esc(r.by) : '') + (r.note ? ' · ' + esc(r.note) : ''),
+      esc(when) + (r.by ? ' · ' + esc(r.by) : '') + (r.res && RES[r.res] ? ' · ' + RES[r.res] : '') + (r.tries > 1 ? ' · محاولة ' + r.tries : '') + (r.back ? ' · ✅ رجع اشترى' : '') + (r.note ? ' · ' + esc(r.note) : ''),
       badge(ST[r.status] || r.status, TONE[r.status] || 'brand'));
   }).join('') : emptyState());
   return html;

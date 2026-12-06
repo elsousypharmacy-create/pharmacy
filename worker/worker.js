@@ -7,7 +7,7 @@ const GAS_URL = 'https://script.google.com/macros/s/AKfycbyETI5UTPwpMFOu-aWoKKHq
 
 /* القراية المسموحة وعمرها بالثواني (بعده بيترد القديم وبيتحدّث في الخلفية) */
 const TTL = {
-  callsGet: 8, callsList: 120, callsReport: 60,
+  callsGet: 8, callsList: 300, callsReport: 60,
   getHomeBundle: 60, getStaffKPI: 60, getSystemDailyTotals: 60, getMonthTotalsRaw: 120,
   getBotChats: 20, getShortages: 120, getStaffHub: 60, getExpensesData: 120, getSMSLogFast: 120,
   getCustomers: 300, getNewCustomersDetail: 300, getHistory: 300, getDebtsData: 300,
@@ -116,6 +116,8 @@ async function callsSet(u, env) {
     if (status === 'noanswer' && n >= 1 && n <= 20) v.n = n;
     if (status === 'later' && due > 0) v.due = due;
     if (status === 'done' && CALL_OUT[o]) v.out = o;
+    const wa = Math.floor(Number(p.get('wa')) || 0);
+    if (status === 'noanswer' && wa > 0) v.wa = wa;
     j.calls[key] = v;
   });
   return out(t);

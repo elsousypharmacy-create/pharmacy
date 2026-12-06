@@ -6,13 +6,33 @@
 
   function tries(rec) { return rec && rec.status === 'noanswer' ? (Number(rec.n) || 1) : 0; }
 
-  /* 0 = ميعاد جه وقته (أو موعد قديم من غير وقت) · 1 = جديد · 2 = إعادة محاولة · null = مش في الدور */
+  /* 0 = ميعاد جه وقته (أو موعد قديم من غير وقت) · 1 = جديد · 2 = إعادة محاولة
+     3 = مردش 3 مرات ولسه مااتبعتلوش واتساب · null = مش في الدور */
   function bucket(rec, now) {
     if (!rec || !rec.status) return 1;
     if (rec.status === 'later') return (!rec.due || rec.due <= now) ? 0 : null;
-    if (rec.status === 'noanswer') return (tries(rec) < MAX_TRIES && now - (rec.at || 0) >= RETRY_MS) ? 2 : null;
+    if (rec.status === 'noanswer') {
+      if (tries(rec) >= MAX_TRIES) return rec.wa ? null : 3;
+      return now - (rec.at || 0) >= RETRY_MS ? 2 : null;
+    }
     return null;
   }
+  /* كام عميل الموظف ده سجّل له نتيجة النهارده (آخر نتيجة لكل عميل) */
+  function todayCount(recs, me, now) {
+    var d = new Date(now); d.setHours(0, 0, 0, 0);
+    var from = +d, n = 0;
+    Object.keys(recs).forEach(function (k) { var v = recs[k]; if (v && v.by === me && (v.at || 0) >= from && v.status !== 'blocked') n++; });
+    return n;
+  }
+  /* رسالة واتساب للي مردش (من غير أي كلام طبي) */
+  function waText(r) {
+    var hi = 'السلام عليكم' + (r.n ? ' أستاذ/مدام ' + String(r.n).split(' ')[0] : '') + '،\nمع حضرتك صيدلية د. أحمد السوسي في محلة كيل.\n';
+    var body = r.t === 1
+      ? 'حاولنا نكلم حضرتك نفكرك بميعاد علاجك الشهري. تحب نجهزهولك ونبعته البيت؟ التوصيل مجاني.'
+      : 'حاولنا نكلم حضرتك نطمن عليك، وحشتنا. لو محتاج أي حاجة ابعتلنا هنا أو كلمنا، والتوصيل مجاني.';
+    return hi + body;
+  }
+  function waLink(r) { return 'https://wa.me/20' + String(r.p).replace(/\D/g, '').slice(-10) + '?text=' + encodeURIComponent(waText(r)); }
 
   /* opt: { now, tier, heldByOther(phone) } — بيرجع صفوف العملاء بالترتيب */
   function queue(data, recOf, opt) {
@@ -27,7 +47,7 @@
     items.sort(function (x, y) {
       if (x.b !== y.b) return x.b - y.b;
       if (x.b === 0) return (x.rec.due || 0) - (y.rec.due || 0) || x.i - y.i;
-      if (x.b === 2) return tries(x.rec) - tries(y.rec) || (x.rec.at || 0) - (y.rec.at || 0);
+      if (x.b >= 2) return tries(x.rec) - tries(y.rec) || (x.rec.at || 0) - (y.rec.at || 0);
       return x.i - y.i;
     });
     return items.map(function (x) { return x.r; });
@@ -66,6 +86,6 @@
     return c;
   }
 
-  var api = { RETRY_MS: RETRY_MS, MAX_TRIES: MAX_TRIES, tries: tries, bucket: bucket, queue: queue, nextTries: nextTries, laterPresets: laterPresets, counts: counts };
+  var api = { RETRY_MS: RETRY_MS, MAX_TRIES: MAX_TRIES, tries: tries, bucket: bucket, todayCount: todayCount, waText: waText, waLink: waLink, queue: queue, nextTries: nextTries, laterPresets: laterPresets, counts: counts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CallsFlow = api;
 })(this);

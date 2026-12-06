@@ -15,10 +15,15 @@ const recs = {
 };
 const rec = p => recs[p];
 const q = F.queue(data, rec, { now }).map(r => r.p);
-assert.deepStrictEqual(q, ['e', 'a', 'b'], 'ترتيب الدور');
+assert.deepStrictEqual(q, ['e', 'a', 'b', 'd'], 'ترتيب الدور (اللي مردش 3 مرات في الآخر عشان الواتساب)');
+recs.d.wa = now - H;
+assert.deepStrictEqual(F.queue(data, rec, { now }).map(r => r.p), ['e', 'a', 'b'], 'بعد الواتساب بيخرج من الدور');
 assert.deepStrictEqual(F.queue(data, rec, { now, tier: 1 }).map(r => r.p), ['a', 'b'], 'فلتر الشريحة');
 assert.deepStrictEqual(F.queue(data, rec, { now, heldByOther: p => p === 'a' }).map(r => r.p), ['e', 'b'], 'المحجوز لموظف تاني بيتشال');
 assert.deepStrictEqual(F.queue(data, rec, { now: now + H }).map(r => r.p), ['e', 'f', 'a', 'b'], 'الميعاد بيرجع لما وقته ييجي');
+assert.strictEqual(F.todayCount({x:{by:'م',at:now,status:'done'},y:{by:'م',at:now-30*H,status:'done'},z:{by:'س',at:now,status:'done'},w:{by:'م',at:now,status:'blocked'}}, 'م', now), 1, 'عدّاد النهارده');
+assert.ok(F.waLink({p:'01012345678',n:'أحمد علي',t:2}).startsWith('https://wa.me/201012345678?text='), 'رابط واتساب');
+assert.ok(!/جرعة|دوا [A-Z]/.test(F.waText({t:1,p:'0'})), 'مفيش كلام طبي');
 assert.strictEqual(F.nextTries(null), 1);
 assert.strictEqual(F.nextTries({ status: 'noanswer' }), 2, 'القديم من غير عدد = 1');
 assert.strictEqual(F.nextTries({ status: 'noanswer', n: 2 }), 3);

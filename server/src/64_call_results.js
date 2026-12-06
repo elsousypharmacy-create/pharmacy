@@ -4,8 +4,14 @@ var CALLS_SHEET = 'نتايج المتابعة';
 var CALL_STATUSES_ = { done: 1, noanswer: 1, later: 1, wrong: 1, blocked: 1 };
 /* نتيجة المكالمة بعد «اتكلمنا» */
 var CALL_OUTCOMES_ = { back: 1, order: 1, upset: 1, noneed: 1 };
-var CALLS_COLS_ = ['المفتاح', 'الحالة', 'ملاحظة', 'الوقت', 'الموظف', 'محاولات', 'الميعاد', 'نتيجة المكالمة'];
-var CALLS_HOLD_MS_ = 5 * 60000;   /* العميل محجوز للموظف اللي فاتحه 5 دقايق */
+var CALLS_COLS_ = ['المفتاح', 'الحالة', 'ملاحظة', 'الوقت', 'الموظف', 'محاولات', 'الميعاد', 'نتيجة المكالمة', 'واتساب'];
+var CALLS_HOLD_MS_ = 5 * 60000;
+/* هدف المكالمات اليومي لكل موظف (Script Property CALLS_DAILY_TARGET، الافتراضي 30) */
+function callsTarget_() {
+  var t = 30;
+  try { t = Number(PropertiesService.getScriptProperties().getProperty('CALLS_DAILY_TARGET')) || 30; } catch (e) {}
+  return Math.max(1, Math.min(200, Math.round(t)));
+}   /* العميل محجوز للموظف اللي فاتحه 5 دقايق */
 
 function callsSheet_() {
   var sh = getOrCreateSheet_(CALLS_SHEET, CALLS_COLS_);
@@ -46,10 +52,11 @@ function callsGet_() {
       if (Number(r[5])) v.n = Number(r[5]);
       if (Number(r[6])) v.due = Number(r[6]);
       if (r[7]) v.out = String(r[7]);
+      if (Number(r[8])) v.wa = Number(r[8]);
       out[String(r[0])] = v;
     });
   }
-  return { ok: true, calls: out, holds: callsHolds_() };
+  return { ok: true, calls: out, holds: callsHolds_(), target: callsTarget_() };
 }
 
 /* بيانات النتيجة بعد التنضيف: نفس الشكل في السيرفر والـ Worker والصفحة */
@@ -59,7 +66,9 @@ function callsClean_(p) {
   if (status !== 'noanswer' || n < 1 || n > 20) n = '';
   if (status !== 'later' || due < Date.now() - 86400000 || due > Date.now() + 90 * 86400000) due = '';
   if (status !== 'done' || !CALL_OUTCOMES_[out]) out = '';
-  return { status: status, note: String(p.note || '').slice(0, 500), by: String(p.by || '').trim().slice(0, 40), n: n, due: due, out: out };
+  var wa = Math.floor(Number(p.wa) || 0);
+  if (status !== 'noanswer' || wa < Date.now() - 90 * 86400000 || wa > Date.now() + 86400000) wa = '';
+  return { status: status, note: String(p.note || '').slice(0, 500), by: String(p.by || '').trim().slice(0, 40), n: n, due: due, out: out, wa: wa };
 }
 
 function callsSet_(p) {
@@ -76,7 +85,7 @@ function callsSet_(p) {
     }
     callsHoldSet_(key, '');   /* النتيجة اتسجلت: الحجز خلص */
     if (!c.status) { if (row) sh.deleteRow(row); return { ok: true }; }
-    var vals = [[key, c.status, c.note, Date.now(), c.by, c.n, c.due, c.out]];
+    var vals = [[key, c.status, c.note, Date.now(), c.by, c.n, c.due, c.out, c.wa]];
     if (row) sh.getRange(row, 1, 1, CALLS_COLS_.length).setValues(vals); else sh.appendRow(vals[0]);
     return { ok: true };
   } finally { lock.releaseLock(); }
@@ -226,8 +235,7 @@ function callsChronic_() {
 /* القايمة كلها (متخزنة 5 دقايق) */
 function callsList_() {
   var hit = fxCacheGet_('fx_calllist'); if (hit) return hit;
-  fxClearCache_('fx_cvis_365');   /* عشان مبيعات النهاردة تظهر في خلال 5 دقايق مش 30 */
-  var vis = getCustomerVisits(365);
+  var vis = callsVisits_();   /* الأيام اللي فاتت محسوبة مرة في اليوم + مبيعات النهاردة بس */
   if (!vis || !vis.ok) return { ok: false, error: (vis && vis.error) || 'تعذر قراءة الزيارات' };
   var names = {}, blocked = {};
   try {
@@ -266,6 +274,55 @@ function callsList_() {
   return out;
 }
 
+/* زيارات آخر 365 يوم للمتابعة: الأيام اللي فاتت بتتجمع مرة واحدة في اليوم (كاش 6 ساعات)،
+   وكل 5 دقايق بنقرا ملف مبيعات النهاردة بس بدل ما نعيد حساب سنة كاملة */
+function callsVisits_() {
+  var today = cairoDay_(0), pk = 'fx_cvpast_' + today, past = fxCacheGet_(pk);
+  if (!past) {
+    var full = getCustomerVisits(365);          /* بيكمّل الأيام الناقصة في شيت الزيارات */
+    if (!full || !full.ok || full.missingDays) return full;
+    var from = cairoDay_(364), days = {}, agg = {};
+    var sh = getOrCreateSheet_(VISITS_SHEET, ['التاريخ', 'زيارات']);
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
+      var d = String(r[0]).substring(0, 10);
+      if (d < from || d >= today) return;
+      try { days[d] = JSON.parse(r[1] || '{}'); } catch (e) {}
+    });
+    Object.keys(days).forEach(function (d) {
+      var map = days[d];
+      Object.keys(map).forEach(function (ph) {
+        var a = agg[ph] || (agg[ph] = { v: 0, n: 0, s: 0, l: '' });
+        a.v++; a.n += map[ph][0]; a.s += map[ph][1];
+        if (d > a.l) a.l = d;
+      });
+    });
+    past = agg;
+    fxCachePut_(pk, past, 21600);
+  }
+  var cur = {}, tmap = {};
+  Object.keys(past).forEach(function (ph) { cur[ph] = past[ph]; });
+  try { tmap = visitDay_(DriveApp.getFolderById(SALES_FOLDER), today); } catch (e) {}
+  Object.keys(tmap).forEach(function (ph) {
+    var a = past[ph] || { v: 0, n: 0, s: 0, l: '' };
+    cur[ph] = { v: a.v + 1, n: a.n + tmap[ph][0], s: a.s + tmap[ph][1], l: today };
+  });
+  Object.keys(cur).forEach(function (ph) { if (cur[ph].s % 1) cur[ph] = { v: cur[ph].v, n: cur[ph].n, s: Math.round(cur[ph].s), l: cur[ph].l }; });
+  return { ok: true, customers: cur, missingDays: 0 };
+}
+
+/* مفتاح كل رقم في الزيارات (عشان نعرف مين رجع اشترى بعد المكالمة). متخزن 6 ساعات */
+function callsKeyMap_(phones) {
+  var cached = fxCacheGet_('fx_callkeys') || {}, changed = false, out = {};
+  phones.forEach(function (ph) {
+    var k = last10_(ph); if (k.length !== 10) return;
+    var h = cached[k];
+    if (!h) { h = cached[k] = callsKey_(k); changed = true; }
+    out[h] = k;
+  });
+  if (changed) fxCachePut_('fx_callkeys', cached, 21600);
+  return out;
+}
+
 /* مفتاح العميل في شيت النتايج = أول 16 بايت هيكس (32 حرف) من SHA-256 (آخر 10 أرقام) — نفس حساب الصفحة */
 function callsKey_(p) {
   var b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'calls|' + last10_(p), Utilities.Charset.UTF_8), h = '';
@@ -274,31 +331,52 @@ function callsKey_(p) {
 }
 
 /* تقرير المتابعة للداشبورد */
+var CALL_OUT_LABEL_ = { back: 'هيرجع يشتري', order: 'طلب أوردر', upset: 'زعلان من حاجة', noneed: 'مش محتاج دلوقتي' };
 function callsReport_() {
   var L = callsList_();
   if (!L || !L.ok) return { ok: false, error: (L && L.error) || 'تعذر قراءة القايمة' };
   var byKey = {}, tiers = { 1: 0, 2: 0, 3: 0 };
   L.list.forEach(function (r) { byKey[callsKey_(r.p)] = r; tiers[r.t] = (tiers[r.t] || 0) + 1; });
-  var res = callsGet_().calls, today = cairoDay_(0), cnt = { done: 0, noanswer: 0, later: 0, wrong: 0, blocked: 0 },
-      td = { done: 0, noanswer: 0, later: 0, wrong: 0, blocked: 0 }, recent = [], open = 0, staff = {};
+  /* آخر زيارة لكل عميل (حتى اللي رجع وخرج من القايمة) */
+  var vis = callsVisits_(), lastBy = {}, keyPh = {};
+  if (vis && vis.ok) {
+    var phs = Object.keys(vis.customers);
+    keyPh = callsKeyMap_(phs);
+    phs.forEach(function (ph) { lastBy[last10_(ph)] = vis.customers[ph].l; });
+  }
+  var res = callsGet_().calls, today = cairoDay_(0), from30 = Date.now() - 30 * 86400000,
+      Z = function () { return { done: 0, noanswer: 0, later: 0, wrong: 0, blocked: 0 }; },
+      cnt = Z(), td = Z(), recent = [], open = 0, staff = {}, outs = { back: 0, order: 0, upset: 0, noneed: 0, none: 0 },
+      conv = { done: 0, back: 0 }, staff30 = {}, wa = 0;
   Object.keys(res).forEach(function (k) {
     var v = res[k], r = byKey[k];
     if (cnt[v.status] === undefined) return;
     cnt[v.status]++;
     var day = v.at ? Utilities.formatDate(new Date(v.at), 'Africa/Cairo', 'yyyy-MM-dd') : '';
+    var who = v.by || 'بدون اسم';
     if (day === today) {
       td[v.status]++;
-      var who = v.by || 'بدون اسم';
-      staff[who] = staff[who] || { name: who, n: 0, done: 0 };
-      staff[who].n++; if (v.status === 'done') staff[who].done++;
+      staff[who] = staff[who] || { name: who, n: 0, done: 0, noanswer: 0 };
+      staff[who].n++; if (v.status === 'done') staff[who].done++; if (v.status === 'noanswer') staff[who].noanswer++;
     }
-    recent.push({ n: r ? r.n : '', p: r ? r.p : '', t: r ? r.t : 0, status: v.status, note: v.note, at: v.at, by: v.by, out: r ? 0 : 1, res: v.out || '', tries: v.n || 0 });
+    if (v.wa && v.wa >= from30) wa++;
+    var ph = keyPh[k] || (r ? last10_(r.p) : ''), back = 0;
+    if (v.status === 'done' && v.at >= from30) {
+      outs[CALL_OUT_LABEL_[v.out] ? v.out : 'none']++;
+      back = ph && lastBy[ph] && lastBy[ph] > day ? 1 : 0;   /* اشترى في يوم بعد يوم المكالمة */
+      conv.done++; conv.back += back;
+      var s30 = staff30[who] || (staff30[who] = { name: who, done: 0, back: 0 });
+      s30.done++; s30.back += back;
+    }
+    recent.push({ n: r ? r.n : '', p: r ? r.p : (ph ? '0' + ph : ''), t: r ? r.t : 0, status: v.status, note: v.note, at: v.at, by: v.by,
+                  out: r ? 0 : 1, res: v.out || '', tries: v.n || 0, back: back });
   });
   recent.sort(function (a, b) { return b.at - a.at; });
-  /* لسه محدش كلمهم: اللي في القايمة وماعندهمش نتيجة */
   L.list.forEach(function (r) { if (!res[callsKey_(r.p)]) open++; });
   var staffList = Object.keys(staff).map(function (k) { return staff[k]; }).sort(function (a, b) { return b.n - a.n; });
-  return { ok: true, total: L.list.length, tiers: tiers, left: open, all: cnt, today: td, staff: staffList, recent: recent.slice(0, 40) };
+  var staff30List = Object.keys(staff30).map(function (k) { return staff30[k]; }).sort(function (a, b) { return b.done - a.done; });
+  return { ok: true, total: L.list.length, tiers: tiers, left: open, all: cnt, today: td, staff: staffList, recent: recent.slice(0, 40),
+           target: callsTarget_(), outcomes30: outs, conv30: conv, staff30: staff30List, wa30: wa, visitsOk: !!(vis && vis.ok) };
 }
 
 /* 📨 ملخص المكالمات اليومي على تليجرام (تريجر الساعة 10 بالليل) */
@@ -311,7 +389,10 @@ function callsDailySummary() {
     'اتعمل النهاردة: ' + all + ' مكالمة',
     '✅ اتكلمنا ' + t.done + ' · 📵 مردش ' + t.noanswer + ' · 🕒 موعد تاني ' + t.later + ' · ❌ رقم غلط ' + t.wrong + (t.blocked ? ' · 🚫 حظر ' + t.blocked : ''),
     'لسه محتاجين مكالمة: ' + r.left + ' من ' + r.total];
-  if (r.staff.length) lines.push('', '👩‍⚕️ حسب الموظفة:', r.staff.map(function (s) { return '• ' + s.name + ': ' + s.n + ' (اتكلمنا ' + s.done + ')'; }).join('\n'));
+  if (r.staff.length) lines.push('', '👩‍⚕️ حسب الموظفة (الهدف ' + r.target + '):', r.staff.map(function (s) { return '• ' + s.name + ': ' + s.n + ' (اتكلمنا ' + s.done + ')'; }).join('\n'));
+  var c = r.conv30, o = r.outcomes30;
+  if (c && c.done) lines.push('', '📈 آخر 30 يوم: اتكلمنا مع ' + c.done + ' عميل، رجع اشترى بعد المكالمة ' + c.back + ' (' + Math.round(c.back / c.done * 100) + '%)',
+    'هيرجع ' + o.back + ' · طلب أوردر ' + o.order + ' · زعلان ' + o.upset + ' · مش محتاج ' + o.noneed + (o.none ? ' · من غير نتيجة ' + o.none : ''));
   var notes = r.recent.filter(function (x) {
     return x.note && x.at && Utilities.formatDate(new Date(x.at), 'Africa/Cairo', 'yyyy-MM-dd') === today;
   }).slice(0, 10);

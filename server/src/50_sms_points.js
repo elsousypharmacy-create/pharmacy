@@ -4,6 +4,7 @@
 // 🆕 إعدادات نظام رسائل SMS + نقاط الولاء
 const AUTOREMOTE_KEY = secret_('AUTOREMOTE_KEY');
 const AUTOREMOTE_URL = 'https://autoremotejoaomgcd.appspot.com/sendmessage';
+const SMS_TTL_S = 3600;   // أقصى عمر للرسالة وهي مستنية الموبايل (ثانية)
 const SMS_LOG_SHEET = 'رسائل SMS';
 const POINTS_SHEET = 'نقاط العملاء';
 const INVALID_PHONE_SHEET = 'أرقام تحتاج مراجعة';
@@ -89,7 +90,8 @@ function buildCustomerSMSMessage(firstName, amount) {
 function sendSMSViaAutoRemote(phone, message) {
   try {
     var payload = phone + '=:=' + message;  // 🔧 فاصل خاص بينا — Tasker هو اللي بيقسّمه (مش AutoRemote)
-    var url = AUTOREMOTE_URL + '?key=' + encodeURIComponent(AUTOREMOTE_KEY) + '&message=' + encodeURIComponent(payload);
+    // ⏱️ ttl: لو الموبايل مقفول أو من غير نت، الرسالة تتلغي بعد ساعة بدل ما تستنى أسابيع وتتبعت متأخرة
+    var url = AUTOREMOTE_URL + '?key=' + encodeURIComponent(AUTOREMOTE_KEY) + '&message=' + encodeURIComponent(payload) + '&ttl=' + SMS_TTL_S;
     var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
     var code = res.getResponseCode();
     var body = res.getContentText();

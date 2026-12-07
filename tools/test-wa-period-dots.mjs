@@ -84,7 +84,7 @@ await t('choosing 7 أيام loads that range, the title follows it and the menu
   await page.locator('.wa-period-more').click(); await page.locator('#waKpiMenu button', { hasText: '7 أيام' }).click();
   await page.waitForFunction(() => document.querySelector('#p-bot .wa-hero .h-num small')?.textContent.includes('7 أيام'));
   assert.equal(ranges.at(-1), '7d'); assert.equal(await page.locator('#waKpiMenu').isHidden(), true);
-  assert.ok((await page.locator('#p-bot .wa-hero .h-num small').innerText()).includes('نوفمبر'), 'date range shown in the title for non-today');
+  assert.match(await page.locator('#p-bot .wa-hero .h-num small').innerText(), /يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر/, 'date range shown in the title for non-today');
 });
 await t('custom shows the two date fields; going back to اليوم removes them', async () => {
   await page.locator('.wa-period-more').click(); await page.locator('#waKpiMenu button', { hasText: 'فترة' }).click();

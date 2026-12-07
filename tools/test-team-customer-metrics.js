@@ -8,6 +8,8 @@ const rows=[{employee:'ahmed shaat',phone:'01000000001',date:'2026-10-31'},{empl
 const emps=[{name:'احمد شعت',new_c:99,registered:3,not_reg:1,reg_pct:0},{name:'آخر',new_c:99}];
 let result=c.teamNewCustomerCounts(emps,rows,{from:'2026-11-01',to:'2026-11-02'});
 assert.equal(result[0].new_c,1,'unique first logged customer; old, duplicate and other period excluded');assert.equal(result[1].new_c,0);assert.equal(emps[0].new_c,99,'do not mutate the raw cached response');
+result=c.teamNewCustomerCounts(emps,rows.concat([{employee:'استاذ ايمن',phone:'01000000009',date:'2026-11-02'}]),{from:'2026-11-01',to:'2026-11-02'});
+assert.equal(result.length,2,'a name from the old new-customer log that is not on the team must not create a card');
 assert.equal(c.teamNewCustomerCounts(emps,null,{from:'2026-11-01',to:'2026-11-02'})[0].new_c,null);
 assert.equal(c.staffRegistrationPct(emps[0]),75);assert.equal(c.staffRegistrationPct({registered:0,not_reg:3}),0);assert.equal(c.staffRegistrationPct({registered:0,not_reg:0}),null);assert.equal(c.staffRegistrationPct({reg_pct:45}),45);
 let avg=c.homeVisitAverage([{date:'2026-11-01',has:true,visits:0,invoices:20},{date:'2026-11-02',has:true,visits:10,invoices:50},{date:'2026-11-03',has:false,visits:0},{date:'2026-10-31',has:true,visits:100}],{from:'2026-11-01',to:'2026-11-03'});

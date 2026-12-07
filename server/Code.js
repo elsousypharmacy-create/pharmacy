@@ -824,7 +824,12 @@ function parseStaffStats(content, today, minInvoiceId) {
   for (let emp in stats) {
     const s = stats[emp];
     for (let phone of s.phones) {
-      if (knownCustomers[phone]) {
+      // العميل "جديد" طول اليوم اللي اتشاف فيه لأول مرة. التريجر بيعيد تحليل
+      // ملف اليوم كله كل دقيقة؛ زمان أول تشغيلة كانت تعلّمه جديد واللي بعدها
+      // تعلّمه متكرر، فعمود "عملاء جدد" كان بيرجع صفر.
+      const firstSeen = String(knownCustomers[phone] || '');
+      const seenBefore = firstSeen && !(/^\d{4}-\d{2}-\d{2}$/.test(firstSeen) && firstSeen >= today);
+      if (seenBefore) {
         s.repeat_customers.add(phone);
       } else {
         s.new_customers.add(phone);
@@ -874,7 +879,7 @@ function saveStaffStatsIncremental(stats, today) {
       const rowDate = data[i][0] instanceof Date ?
         Utilities.formatDate(data[i][0], 'Africa/Cairo', 'yyyy-MM-dd') :
         String(data[i][0]).substring(0, 10);
-      if (rowDate === today && data[i][1] === emp) { rowIndex = i + 1; break; }
+      if (rowDate === today && String(normalizeEmpId(data[i][1])) === String(emp)) { rowIndex = i + 1; break; }
     }
 
     if (rowIndex === -1) {
@@ -950,7 +955,7 @@ function saveStaffStats(stats, today) {
       const rowDate = data[i][0] instanceof Date ?
         Utilities.formatDate(data[i][0], 'Africa/Cairo', 'yyyy-MM-dd') :
         String(data[i][0]).substring(0, 10);
-      if (rowDate === today && data[i][1] === emp) {
+      if (rowDate === today && String(normalizeEmpId(data[i][1])) === String(emp)) {
         sheet.getRange(i + 1, 3, 1, 12).setValues([[
           invoices, sales, returns, returns_val, net, discount,
           registered, not_reg, reg_pct, new_c, repeat_c, avg_inv

@@ -8616,6 +8616,30 @@ var CALLS_CFG_ = {
   lapsed: { minDays: 30, minVisits: 2, vipSpend: 5000 },          /* باقي الغايبين: غاب 30 يوم+ وزار مرتين+ ، و VIP لو صرف 5000+ */
   chronic: { windowDays: 120, minBuys: 3, gapMin: 24, gapMax: 36, overdueMin: 5, maxSince: 150 }
 };
+/* مريض مزمن حسب نوع الدوا: اشترى دوا من القايمة دي في يومين مختلفين على الأقل.
+   القاعدة القديمة (نفس الصنف 3 مرات بفرق 24-36 يوم) كانت بتفوّت اللي بيشتري كل
+   شهرين أو بيغيّر الماركة أو بياخد شريط، فكانوا بيظهروا «غايبين». */
+var CHRONIC_MED_WORDS_ = [
+  /* سكر */ 'جلوكوفاج', 'سيدوفاج', 'ميتفورمين', 'اماريل', 'دياميكرون', 'جانوفيا', 'جانوميت', 'جالفس', 'فيلداجلوس',
+  'جارديانس', 'فورسيجا', 'سوجارلو', 'ترايجارد', 'توجيو', 'ديابنور', 'انسولين', 'لانتوس', 'نوفوميكس', 'ميكستارد',
+  'هيومالوج', 'انسولتارد', 'نوفورابيد', 'ليفمير', 'هيوميولين',
+  /* ضغط وقلب ودهون */ 'كونكور', 'نورفاسك', 'اموديب', 'تريتاس', 'كابوتين', 'ديوفان', 'اتاكاند', 'بيسوكارد', 'سيلوكين',
+  'نيبيلت', 'ادالات', 'ايزوبتين', 'اكسفورج', 'كونفيتور', 'ليبتور', 'اتور', 'كريستور', 'روزوفاستاتين', 'اسبرين بروتيكت',
+  'اسبوسيد', 'بلافيكس', 'ريفاروسبير', 'اكسارتيلو', 'زاريلتو', 'لازيكس', 'الدكتون', 'ديجوكسين', 'كاردورا', 'تينورمين',
+  'لوسارتان', 'كوزار', 'بلوبريس', 'مايكارديس', 'تويتا',
+  /* غدة وأعصاب ونقرس */ 'التروكسين', 'يوثيروكس', 'ثيروكسين', 'كاربيمازول', 'ديباكوت', 'ديباكين', 'تيجريتول', 'كيبرا',
+  'لاميكتال', 'الوبيرينول', 'زيلوريك', 'كولشيسين'
+];
+var CHRONIC_MED_CYCLE_ = 30;   /* العلبة الشهرية: متأخر لو عدّى 30 يوم + overdueMin من آخر شراء */
+function chronicNorm_(s) {
+  return String(s || '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ');
+}
+var CHRONIC_MED_NORM_ = CHRONIC_MED_WORDS_.map(chronicNorm_);
+function isChronicMed_(name) {
+  var n = chronicNorm_(name);
+  for (var i = 0; i < CHRONIC_MED_NORM_.length; i++) if (n.indexOf(CHRONIC_MED_NORM_[i]) !== -1) return true;
+  return false;
+}
 var ITEMS_SHEET = 'أصناف يومية';
 var CHRONIC_SHEET = 'مزمن متأخر';
 
@@ -8718,6 +8742,21 @@ function callsComputeChronic_(stored) {
       if (over < cfg.overdueMin || since > cfg.maxSince) return;
       meds.push([it, over]); if (last > lastAny) lastAny = last;
     });
+    if (!meds.length) {
+      /* حسب نوع الدوا: أدوية مزمنة في يومين مختلفين على الأقل، وآخر شراء ليها عدّى عليه الشهر */
+      var cDays = {}, cLast = {};
+      Object.keys(per[ph]).forEach(function (it) {
+        if (!isChronicMed_(it)) return;
+        per[ph][it].forEach(function (n) { cDays[n] = 1; if (!cLast[it] || n > cLast[it]) cLast[it] = n; });
+      });
+      if (Object.keys(cDays).length >= 2) {
+        var lastC = Math.max.apply(null, Object.keys(cDays).map(Number)), sinceC = todayN - lastC, overC = sinceC - CHRONIC_MED_CYCLE_;
+        if (overC >= cfg.overdueMin && sinceC <= cfg.maxSince) {
+          Object.keys(cLast).forEach(function (it) { if (cLast[it] === lastC) meds.push([it, overC]); });
+          lastAny = lastC;
+        }
+      }
+    }
     if (meds.length) {
       meds.sort(function (a, b) { return b[1] - a[1]; });
       out[ph] = { m: meds.slice(0, 3), x: lastAny };   /* x = رقم يوم آخر شراء */

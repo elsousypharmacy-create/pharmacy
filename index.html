@@ -3986,7 +3986,7 @@ function teamNewCustomerCounts(employees,rows,bounds){
     var matches=list.filter(function(e){return staffKey(e.name)===staffKey(r.employee);});
     if(!matches.length)matches=list.filter(function(e){return sameStaff(e.name,r.employee);});
     if(matches.length>1)return;
-    var e=matches[0];if(!e){e={name:r.employee,new_c:0};list.push(e);}e.new_c++;
+    var e=matches[0];if(!e)return;e.new_c++;
   });return list;
 }
 

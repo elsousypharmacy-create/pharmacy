@@ -48,5 +48,6 @@
   "src/80_cache_home.js",
   "src/81_connecteam.js",
   "src/82_snapshot_staffhub.js",
+  "src/83_gemini_export.js",
   "src/95_server_update.js"
 ]

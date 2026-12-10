@@ -1245,7 +1245,7 @@ function logErr(e){
 /* 🔒 الأوامر الحساسة بتاخد الرقم السري (بيتطلب مرة ويتحفظ على الجهاز ده) */
 var ADMIN_ACTIONS = { aiTest: 1, botSetRelay: 1, backupProbe: 1, cleanBackups: 1, cleanBackupsAuto: 1, purgeTrashedBackups: 1, aiDose: 1, serverUpdate: 1, setAutoUpdate: 1, ensureTriggers: 1,
                       getBotChats: 1, getBotChat: 1, getWhatsAppKpis: 1, botReply: 1, botHold: 1, botDone: 1, waInfo: 1, waSubscribe: 1, botPhoto: 1, camInfo: 1, camAutoOn: 1, camVideoTest: 1, camRecordSample: 1, camReports: 1, camFrame: 1, camFrames: 1,
-                      setBalanceInputs: 1, setBalanceBase: 1 };
+                      setBalanceInputs: 1, setBalanceBase: 1, gemStatus: 1, gemRunNow: 1 };
 function normPin(p){ return String(p == null ? '' : p).replace(/[\u0660-\u0669]/g, function(c){ return String(c.charCodeAt(0) - 0x660); }).replace(/[\u06F0-\u06F9]/g, function(c){ return String(c.charCodeAt(0) - 0x6F0); }).trim(); }
 function adminPin(){
   var p = ''; try { p = normPin(localStorage.getItem('adminPin')); } catch (e) {}
@@ -5915,7 +5915,7 @@ function settingsLoad(key,force){
   if(key==='bot' || key==='delivery' || key==='security')once('botSettings',loadBotSet);
   if(key==='ai')once('ai',function(){loadAiCfg();loadAiUsage();});
   if(key==='camera')once('camera',loadCam);
-  if(key==='server')once('server',function(){loadSrvUp();snapStatus();});
+  if(key==='server')once('server',function(){loadSrvUp();snapStatus();gemStatus();});
 }
 function settingsRefresh(){
   var keys=SETTINGS.key==='bot' || SETTINGS.key==='delivery' || SETTINGS.key==='security'?['bot','delivery','security']:[SETTINGS.key];
@@ -5985,7 +5985,10 @@ function openSheet(kind){
         '<div class="group-title">تحديث البيانات كل ساعة</div>' +
         '<div id="snapbox" class="state"><div class="spin"></div></div>' +
         '<div class="btn-row"><button class="btn btn-quiet" onclick="snap(\'snapshotRefresh\')">' + tr('refreshNow') + '</button>' +
-        '<button class="btn btn-primary" id="snapEnable" onclick="snap(\'snapshotEnable\')">' + tr('enableAuto') + '</button></div>') +
+        '<button class="btn btn-primary" id="snapEnable" onclick="snap(\'snapshotEnable\')">' + tr('enableAuto') + '</button></div>' +
+        '<div class="group-title">🤖 مساعد Gemini (ملفات الدرايف)</div>' +
+        '<div id="gembox" class="state"><div class="spin"></div></div>' +
+        '<div class="btn-row"><button class="btn btn-primary" id="gemRun" onclick="gemRun()">حدّث ملفات Gemini دلوقتي</button></div>') +
       grp('🧰', 'أدوات متقدمة', 'فحص · نسخ احتياطي · تنظيف · مفاتيح · الأخطاء',
         '<div class="group-title">تذكيرات إضافية</div>' +
         '<button class="btn btn-quiet" onclick="runEnsureTriggers(\'checkExpiredCoupons\')">فحص الكوبونات (كل يوم 9)</button>' +
@@ -6033,6 +6036,26 @@ function snapStatus(){
                    f.ready ? ltr(f.builtAt) : badge('—', 'warn'));
       }).join('');
   }).catch(function(e){ logErr(e); });
+}
+/* 🤖 ملفات مساعد Gemini: الحالة + لينك الفولدر */
+function gemShow(d){
+  var box = document.getElementById('gembox'); if (!box) return;
+  if (!d || !d.ok){ box.className = 'state err'; box.textContent = (d && d.error) || tr('failed'); return; }
+  box.className = '';
+  var link = d.folder ? '<a href="' + esc(d.folder) + '" target="_blank" rel="noopener">افتح الفولدر</a>' : 'لسه متعملش — دوس «حدّث» تحت';
+  box.innerHTML = row('التحديث كل ساعة', d.at ? ltr(d.at) : '', badge(d.triggerOn ? tr('autoOn') : tr('autoOff'), d.triggerOn ? 'ok' : 'warn')) +
+    row('الأيام المتسجلة', d.complete ? 'التاريخ كامل' : 'لسه بيملا الأيام القديمة', ltr(String(d.days || 0))) +
+    row('الفولدر على الدرايف', null, link) +
+    (d.error ? '<div class="state err">' + esc(d.error) + '</div>' : '') +
+    ((d.notes || []).length ? '<div class="state">' + esc(d.notes.join(' | ')) + '</div>' : '');
+}
+function gemStatus(){ api('gemStatus').then(gemShow).catch(function(e){ logErr(e); }); }
+function gemRun(){
+  var box = document.getElementById('gembox'), btn = document.getElementById('gemRun');
+  if (box){ box.className = 'state'; box.innerHTML = '<div class="spin"></div>بيكتب الملفات… ممكن ياخد 3–4 دقايق'; }
+  if (btn) btn.disabled = true;
+  api('gemRunNow').then(function(d){ gemShow(d); toast('✓'); }).catch(function(e){ logErr(e); gemStatus(); })
+    .then(function(){ if (btn) btn.disabled = false; });
 }
 function snap(action){
   var box = document.getElementById('snapbox');

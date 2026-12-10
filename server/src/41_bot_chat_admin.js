@@ -175,6 +175,11 @@ var EDITOR_TRIGGERS_ = {
     auto: true,
     install: function () { ScriptApp.newTrigger('callsDailySummary').timeBased().atHour(22).everyDays(1).inTimezone('Africa/Cairo').create(); }
   },
+  gemExportHourly: {
+    label: 'ملفات مساعد Gemini على الدرايف كل ساعة',
+    auto: true,
+    install: function () { ScriptApp.newTrigger('gemExportHourly').timeBased().everyHours(1).create(); }
+  },
   camAutoSnap: {
     label: 'سحب لقطات الكاميرات كل 10 دقايق (8 صباحًا → 1 بالليل) على الدرايف',
     auto: false,
@@ -186,7 +191,7 @@ var EDITOR_TRIGGERS_ = {
     install: function () { ScriptApp.newTrigger('checkExpiredCoupons').timeBased().atHour(9).everyDays(1).create(); }
   }
 };
-var TRIGGERS_ENSURED_MARK_ = 'handoff10+calls+summary';
+var TRIGGERS_ENSURED_MARK_ = 'handoff10+calls+summary+gem';
 function ensureTriggers_(opts) {
   opts = opts || {};
   var which = String(opts.which || '');

@@ -107,10 +107,13 @@ function doGet(e) {
   var ADMIN_ACTIONS = { aiTest: 1, botSetRelay: 1, backupProbe: 1, cleanBackups: 1, cleanBackupsAuto: 1,
                         purgeTrashedBackups: 1, aiDose: 1, serverUpdate: 1, setAutoUpdate: 1, ensureTriggers: 1,
                         getBotChats: 1, getBotChat: 1, getWhatsAppKpis: 1, botReply: 1, botHold: 1, botDone: 1, waInfo: 1, waSubscribe: 1, botPhoto: 1, camInfo: 1, camAutoOn: 1, camVideoTest: 1, camRecordSample: 1, camReports: 1, camFrame: 1, camFrames: 1,
-                        setBalanceInputs: 1, setBalanceBase: 1 };
+                        setBalanceInputs: 1, setBalanceBase: 1, gemStatus: 1, gemRunNow: 1 };
   if (ADMIN_ACTIONS[action] && !adminPinOk_(e.parameter.pin))
     return jsonResponseStaff({ ok: false, pinError: true, error: aiKey_('ADMIN_PIN') ? 'الرقم السري غلط' : 'اختار رقم سري الأول من إعدادات الذكاء الاصطناعي' });
   if (action === 'aiTest') return jsonResponseStaff(aiTest(e.parameter.q));
+  /* 🤖 ملفات مساعد Gemini على الدرايف */
+  if (action === 'gemStatus') return jsonResponseStaff(gemStatus_());
+  if (action === 'gemRunNow') { try { ensureTriggers_({ which: 'gemExportHourly' }); } catch (eG) {} gemExportHourly(); return jsonResponseStaff(gemStatus_()); }
   if (action === 'getAiConfig') return jsonResponseStaff(getAiConfig());
   if (action === 'getAiUsage') return jsonResponseStaff(getAiUsage());
   if (action === 'botStatus') return jsonResponseStaff(botStatus());

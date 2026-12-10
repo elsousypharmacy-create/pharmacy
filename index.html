@@ -6045,7 +6045,7 @@ function gemShow(d){
   var link = d.folder ? '<a href="' + esc(d.folder) + '" target="_blank" rel="noopener">افتح الفولدر</a>' : 'لسه متعملش — دوس «حدّث» تحت';
   box.innerHTML = row('التحديث كل ساعة', d.at ? ltr(d.at) : '', badge(d.triggerOn ? tr('autoOn') : tr('autoOff'), d.triggerOn ? 'ok' : 'warn')) +
     row('الأيام المتسجلة', d.complete ? 'التاريخ كامل' : 'لسه بيملا الأيام القديمة', ltr(String(d.days || 0))) +
-    row('الفولدر على الدرايف', d.parent ? ('جوه «' + esc(d.parent) + '» — متشارك مع إيميل Gemini') : 'مش لاقي فولدر «excel files» — الملفات في الدرايف الرئيسي', link) +
+    row('الفولدر على الدرايف', d.parent ? ('جوه «' + esc(d.parent) + '» — متشارك مع إيميل Gemini') : 'مش لاقي فولدر «excel_files» — الملفات في الدرايف الرئيسي', link) +
     (d.error ? '<div class="state err">' + esc(d.error) + '</div>' : '') +
     ((d.notes || []).length ? '<div class="state">' + esc(d.notes.join(' | ')) + '</div>' : '');
 }

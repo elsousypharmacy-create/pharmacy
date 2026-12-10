@@ -14449,9 +14449,10 @@ function gemExpensesByDay_() {
 /* ───────── الملفات والفولدر ───────── */
 /* فولدر «excel files» هو اللي متشارك مع إيميل Gemini — ملفات المساعد بتتحط جواه فتاخد نفس المشاركة.
    لو اتغيّر: Script Property اسمها GEM_PARENT فيها ID الفولدر. */
-var GEM_PARENT_NAMES = ['excel files', 'Excel files', 'Excel Files', 'EXCEL FILES', 'excel file', 'Excel file'];
+var GEM_PARENT_ID = '1Ifr6p_Zz1i94vzK19HdtpbPQpQSM1VrH';   // excel_files على حساب الصيدلية (فيه logs وملفات النظام)
+var GEM_PARENT_NAMES = ['excel_files', 'excel files', 'Excel files', 'Excel Files', 'EXCEL FILES', 'excel file', 'Excel file'];
 function gemParent_() {
-  var P = PropertiesService.getScriptProperties(), pid = P.getProperty('GEM_PARENT');
+  var P = PropertiesService.getScriptProperties(), pid = P.getProperty('GEM_PARENT') || GEM_PARENT_ID;
   if (pid) { try { var p = DriveApp.getFolderById(pid); if (!p.isTrashed()) return p; } catch (e) {} }
   for (var i = 0; i < GEM_PARENT_NAMES.length; i++) {
     var it = DriveApp.getFoldersByName(GEM_PARENT_NAMES[i]);

@@ -46,7 +46,7 @@ function Sheet(name) {
     setValues(v) { if (v.length !== nr || v.some(x => x.length !== nc)) throw new Error('size mismatch ' + name); v.forEach((row, i) => { S.data[r - 1 + i] = S.data[r - 1 + i] || []; row.forEach((x, j) => S.data[r - 1 + i][c - 1 + j] = x); }); return this; },
     getValues() { const o = []; for (let i = 0; i < nr; i++) { const row = []; for (let j = 0; j < nc; j++) row.push(((S.data[r - 1 + i] || [])[c - 1 + j]) ?? ''); o.push(row); } return o; },
     getDisplayValues() { return this.getValues().map(r => r.map(String)); },
-    setNumberFormat() { return this; }, setFontWeight() { return this; }, clearContent() { return this; }
+    setNumberFormat() { return this; }, setFontWeight() { return this; }, clearContent() { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (S.data[r - 1 + i]) S.data[r - 1 + i][c - 1 + j] = ''; return this; }
   });
   const sh = {
     _s: S, getName: () => name,
@@ -95,6 +95,7 @@ vm.runInContext(code, ctx);
 
 const folder = ctx.DriveApp.getFolderById('x');
 let fail = 0; const ok = (c, m) => { console.log((c ? 'OK ' : 'FAIL ') + m); if (!c) fail++; };
+ctx.allExpenses_ = () => ({ ok: true, items: [{ date: day(1), time: '12:00', category: 'مصروفات متنوعة', name: 'كهربا', detail: '', amount: 200, company: '', staff: '', isIncome: false }] });
 const d1 = day(1), R = vm.runInContext('gemParseDay_', ctx)(folder, d1, { '81': 'مورد تجربة' });
 ok(R.inv.length === 2 && R.lines.length === 3 && R.ret.length === 1 && R.pur.length === 1 && R.debt.length === 1, 'parses invoices/lines/returns/purchases/debts');
 ok(R.lines[2][6] === 'صنف / ج', 'decodes &#47; in item names');
@@ -112,11 +113,16 @@ const main = books[files.main];
 const m1 = books[files['m_' + d1.slice(0, 7)]];
 ok(m1 && m1.getSheetByName('الفواتير').getLastRow() >= 3, 'month file has invoices');
 ok(!!props.GEM_STOP_AT, 'backfill finds the start of the data');
+const yRows = main.getSheetByName('يومي')._s.data.filter(r => r && r[0] === day(1));
+ok(yRows.length === 1 && yRows[0][13] === '200', 'daily row includes expenses (' + (yRows[0] || [])[13] + ')');
+ok(m1.getSheetByName('المصروفات').getLastRow() >= 2, 'month file has expenses');
 ok(main.getSheetByName('يومي').getLastRow() === 1 + 3, 'one daily row per past day with data (' + (main.getSheetByName('يومي').getLastRow() - 1) + ')');
 const before = m1.getSheetByName('الفواتير').getLastRow();
 props.GEM_SEC_AT = '{}'; vm.runInContext('gemExportHourly()', ctx);
 ok(m1.getSheetByName('الفواتير').getLastRow() === before, 'second run does not duplicate days');
 ok(!props.GEM_LEASE, 'lease released');
+props.GEM_VER = '1'; props.GEM_SEC_AT = '{}'; vm.runInContext('gemExportHourly()', ctx);
+ok(m1.getSheetByName('الفواتير').getLastRow() === before && props.GEM_VER === '2', 'version reset rebuilds days without duplicates');
 ok(props.GEM_FOLDER === 'gf1', 'Gemini folder is created inside «excel_files» (by folder id)');
 const st = vm.runInContext('gemStatus_()', ctx);
 ok(st.parent === 'excel_files' && /gf1/.test(st.folder), 'status shows the shared parent folder');

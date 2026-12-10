@@ -14237,6 +14237,7 @@ var GEM_RUN_SEC = 240;               // أقصى وقت للتشغيلة كله�
 var GEM_MAX_BACK_DAYS = 800;         // أبعد يوم نرجعله (سنتين وشوية)
 var GEM_PAY_ = { '1': 'كاش', '2': 'آجل', '3': 'فيزا' };
 var GEM_CELL_MAX = 45000;
+var GEM_VER = '2';                    // لو اتغيّر: الأيام المتسجّلة بتتمسح وتتملي من الأول (تصليح بيانات قديمة)
 
 var GEM_HEAD_INV = ['التاريخ', 'الوقت', 'رقم الفاتورة', 'العميل', 'التليفون', 'الموظف', 'عدد الأصناف',
   'إجمالي قبل الخصم', 'الخصم', 'المدفوع', 'الدفع 1', 'مبلغ 1', 'الدفع 2', 'مبلغ 2', 'الباقي (آجل)',
@@ -14437,7 +14438,8 @@ function gemDaySummary_(R, expRows) {
 function gemExpensesByDay_() {
   var by = {};
   try {
-    (allExpenses_ ? allExpenses_() : []).forEach(function (e) {
+    var all = allExpenses_();                                        // بيرجّع { ok, items: [...] }
+    ((all && all.items) || (Array.isArray(all) ? all : [])).forEach(function (e) {
       if (!e || !e.date) return;
       (by[e.date] = by[e.date] || []).push([e.date, gemTxt_(e.time), gemTxt_(e.category), gemTxt_(e.name), gemTxt_(e.detail),
         gemNum_(e.amount), gemTxt_(e.company), gemTxt_(e.staff), e.isIncome ? 'نعم' : '']);
@@ -14643,6 +14645,24 @@ function gemMonthSS_(month) {
   return ss;
 }
 
+/* تصليح: نسخة الحساب اتغيّرت → نفضّي الأيام المتسجّلة ونبدأ ملي من جديد */
+function gemResetIfNeeded_(main) {
+  var P = PropertiesService.getScriptProperties();
+  if (P.getProperty('GEM_VER') === GEM_VER) return false;
+  var files = gemFiles_();
+  Object.keys(files).filter(function (k) { return /^m_/.test(k); }).forEach(function (k) {
+    try {
+      var ss = SpreadsheetApp.openById(files[k]);
+      ss.getSheets().forEach(function (sh) { if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(1, sh.getLastColumn())).clearContent(); });
+    } catch (e) {}
+  });
+  var d = main.getSheetByName('يومي');
+  if (d && d.getLastRow() > 1) d.getRange(2, 1, d.getLastRow() - 1, GEM_HEAD_DAY.length).clearContent();
+  P.deleteProperty('GEM_DAYS'); P.deleteProperty('GEM_STOP_AT');
+  P.setProperty('GEM_VER', GEM_VER);
+  return true;
+}
+
 function gemBackfill_(main, folder, companies, expBy, deadline) {
   var P = PropertiesService.getScriptProperties();
   var doneDays = {}; try { doneDays = JSON.parse(P.getProperty('GEM_DAYS') || '{}'); } catch (e) { doneDays = {}; }
@@ -14762,6 +14782,7 @@ function gemReadme_(main, status) {
     ['المتابعة والمكالمات', 'مكالمات متابعة العملاء ونتايجها', 'كل 3 ساعات'],
     ['العملاء (الشهر)', 'إحصائيات العملاء الجداد والمتكررين', 'كل 6 ساعات'],
     [''],
+    ['«المشتريات» في يومي/شهري = تكلفة الأصناف المستلمة في فواتير الشراء (الكمية × سعر الشراء). ممكن تختلف شوية عن «مشتروات الشركات» في إحصائيات نظام البيع.'],
     ['أكواد الدفع: 1 = كاش، 2 = آجل (دين على العميل)، 3 = فيزا. «الباقي (آجل)» = الجزء اللي اتسجّل دين في الفاتورة.'],
     ['تفاصيل كل فاتورة وكل صنف للأيام اللي فاتت موجودة في ملف منفصل لكل شهر (اللينكات تحت). كل ملف فيه: الفواتير، أصناف الفواتير، المرتجعات، المشتريات، الديون والتحصيل، المصروفات، ملخص الأصناف، ملخص الموظفين.'],
     ['لو اتسألت عن فاتورة أو عميل أو صنف في شهر معيّن: افتح ملف الشهر ده.'],
@@ -14796,6 +14817,7 @@ function gemExportHourly() {
     if (sec.failed.length) notes.push('أقسام: ' + sec.failed.join(' | '));
     try { gemStockTab_(main); } catch (e2) { notes.push('المخزون الكامل: ' + e2.message); }
 
+    try { if (gemResetIfNeeded_(main)) notes.push('اتمسحت الأيام القديمة واتملت من جديد (تصليح)'); } catch (eR) { notes.push('تصليح: ' + eR.message); }
     var bf = gemBackfill_(main, folder, companies, expBy, Math.min(t0 + GEM_RUN_SEC * 1000, Date.now() + GEM_BACKFILL_SEC * 1000));
     if (bf.added) {
       try { gemMonthlyTab_(main); } catch (e3) { notes.push('شهري: ' + e3.message); }

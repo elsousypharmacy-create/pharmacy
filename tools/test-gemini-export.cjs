@@ -78,8 +78,9 @@ const ctx = {
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
   ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyHours: () => ({ create() {} }) }) }) },
   DriveApp: {
-    getFolderById: id => ({ getFilesByName: n => iter(fs.existsSync(path.join(DATA, n)) ? [file(n)] : []), isTrashed: () => false, getId: () => id }),
-    createFolder: n => ({ getId: () => 'folder1', isTrashed: () => false }),
+    getFolderById: id => ({ getFilesByName: n => iter(fs.existsSync(path.join(DATA, n)) ? [file(n)] : []), isTrashed: () => false, getId: () => id, getName: () => (id === 'xl1' ? 'excel files' : id), getParents: () => iter([{ getId: () => 'xl1' }]), moveTo() {} }),
+    createFolder: n => ({ getId: () => 'folder1', isTrashed: () => false, getParents: () => iter([]), moveTo() {} }),
+    getFoldersByName: n => iter(n === 'excel files' ? [{ getId: () => 'xl1', getName: () => n, isTrashed: () => false, createFolder: () => ({ getId: () => 'gf1', isTrashed: () => false, getParents: () => iter([{ getId: () => 'xl1' }]), moveTo() {} }) }] : []),
     getFileById: id => ({ isTrashed: () => false, moveTo() {}, getLastUpdated: () => new Date() }),
     searchFiles: () => iter([])
   },
@@ -115,5 +116,8 @@ const before = m1.getSheetByName('الفواتير').getLastRow();
 props.GEM_SEC_AT = '{}'; vm.runInContext('gemExportHourly()', ctx);
 ok(m1.getSheetByName('الفواتير').getLastRow() === before, 'second run does not duplicate days');
 ok(!props.GEM_LEASE, 'lease released');
+ok(props.GEM_PARENT === 'xl1' && props.GEM_FOLDER === 'gf1', 'Gemini folder is created inside «excel files»');
+const st = vm.runInContext('gemStatus_()', ctx);
+ok(st.parent === 'excel files' && /gf1/.test(st.folder), 'status shows the shared parent folder');
 fs.rmSync(DATA, { recursive: true, force: true });
 if (fail) { console.log(fail + ' failed'); process.exit(1); } else console.log('gemini export: all tests passed');

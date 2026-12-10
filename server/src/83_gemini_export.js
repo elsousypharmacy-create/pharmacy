@@ -228,11 +228,30 @@ function gemExpensesByDay_() {
 }
 
 /* ───────── الملفات والفولدر ───────── */
+/* فولدر «excel files» هو اللي متشارك مع إيميل Gemini — ملفات المساعد بتتحط جواه فتاخد نفس المشاركة.
+   لو اتغيّر: Script Property اسمها GEM_PARENT فيها ID الفولدر. */
+var GEM_PARENT_NAMES = ['excel files', 'Excel files', 'Excel Files', 'EXCEL FILES', 'excel file', 'Excel file'];
+function gemParent_() {
+  var P = PropertiesService.getScriptProperties(), pid = P.getProperty('GEM_PARENT');
+  if (pid) { try { var p = DriveApp.getFolderById(pid); if (!p.isTrashed()) return p; } catch (e) {} }
+  for (var i = 0; i < GEM_PARENT_NAMES.length; i++) {
+    var it = DriveApp.getFoldersByName(GEM_PARENT_NAMES[i]);
+    while (it.hasNext()) {
+      var f = it.next();
+      if (!f.isTrashed()) { P.setProperty('GEM_PARENT', f.getId()); return f; }
+    }
+  }
+  return null;
+}
 function gemFolder_() {
-  var P = PropertiesService.getScriptProperties(), id = P.getProperty('GEM_FOLDER');
-  if (id) { try { var f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
-  var fo = DriveApp.createFolder(GEM_FOLDER_NAME);
-  P.setProperty('GEM_FOLDER', fo.getId());
+  var P = PropertiesService.getScriptProperties(), id = P.getProperty('GEM_FOLDER'), parent = gemParent_(), fo = null;
+  if (id) { try { var f = DriveApp.getFolderById(id); if (!f.isTrashed()) fo = f; } catch (e) {} }
+  if (!fo) { fo = parent ? parent.createFolder(GEM_FOLDER_NAME) : DriveApp.createFolder(GEM_FOLDER_NAME); P.setProperty('GEM_FOLDER', fo.getId()); }
+  /* لو الفولدر اتعمل قبل كده بره «excel files» ننقله جواه */
+  if (parent) {
+    try { var ps = fo.getParents(), inside = false; while (ps.hasNext()) if (ps.next().getId() === parent.getId()) inside = true;
+      if (!inside) fo.moveTo(parent); } catch (e2) { Logger.log('gem parent move: ' + e2.message); }
+  }
   return fo;
 }
 function gemFiles_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('GEM_FILES') || '{}'); } catch (e) { return {}; } }
@@ -546,6 +565,7 @@ function gemExportHourly() {
   lock.releaseLock();
   var t0 = Date.now(), notes = [];
   try {
+    try { gemFolder_(); } catch (eF) { notes.push('الفولدر: ' + eF.message); }
     var main = gemSpreadsheet_('main', GEM_MAIN_NAME);
     var folder = DriveApp.getFolderById(SALES_FOLDER);
     var companies = gemCompaniesCached_();
@@ -581,6 +601,8 @@ function gemStatus_() {
   var fid = P.getProperty('GEM_FOLDER');
   last.ok = true;
   last.folder = fid ? 'https://drive.google.com/drive/folders/' + fid : '';
+  var par = null; try { par = gemParent_(); } catch (e3) {}
+  last.parent = par ? par.getName() : '';
   last.triggerOn = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'gemExportHourly'; });
   return last;
 }

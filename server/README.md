@@ -9,6 +9,7 @@
 Ahmed approved read/monitor only (2026-12-11); no replying or sending.
 - `MUSE_WA_BRIDGE_TOKEN` — at least 32 chars, set by Ahmed himself in dashboard Settings → الواتساب والردود → «🦉 البومة» (POST `setMuseWaBridgeToken`, admin PIN, write-only) or directly in Script Properties. Same value goes into Muse's Secure Vault. Never commit or log it.
 - POST to the web-app `/exec` URL: `{action:'museWhatsAppBridge', bridgeToken, operation}` with `operation` = `list` (optional `limit` ≤100), `get` (`ref` from list, optional `limit` ≤300), or `kpis` (`preset` today/7d/30d/yesterday or custom from/to). Everything else — `reply`, `sendMedia`, `hold`, `autoReplySet`, … — is rejected as read-only.
+- Muse itself calls the Cloudflare Worker instead (Apps Script cannot read request headers): POST `https://wispy-cloud-00a7.elsousypharmacy.workers.dev/` with header `X-Muse-Bridge-Token: <same token>` and JSON body `{action:'museWhatsAppBridge', operation, …}` (no `bridgeToken` in the body — the Worker injects it from the header and returns the Apps Script JSON synchronously). Test: `node tools/test-worker-muse-bridge.mjs`.
 - Privacy: chat ids embed phone numbers, so responses carry an opaque `ref` (SHA-256 of chat id + token) instead of the raw id, phones masked to last 3 digits, no customer names, no photo file ids, phone numbers inside message text masked, KPI waiting list reduced to a count.
 - Test: `node tools/test-muse-wa-bridge.cjs`.
 

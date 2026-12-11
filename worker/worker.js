@@ -16,7 +16,24 @@ const TTL = {
 const MAX_STALE = { callsGet: 600 };          /* أقصى عمر للقديم قبل ما نستنى Google */
 const MAX_STALE_DEF = 6 * 3600;
 const CALL_ST = { done: 1, noanswer: 1, later: 1, wrong: 1, blocked: 1 };
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Max-Age': '86400' };
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'content-type,x-muse-bridge-token', 'Access-Control-Max-Age': '86400' };
+/* جسر البومة (Muse) للقراءة بس: Apps Script ما بيقراش هيدرز، فالتوكن بييجي هنا
+   في هيدر X-Muse-Bridge-Token (من خزنة Muse) والـ Worker بيحطه في جسم الطلب
+   bridgeToken قبل ما يبعته لـ Apps Script، ويرجع الرد على طول. التوكن عمره ما
+   بيتحط في URL ولا بيتلوّج، والعمليات المسموحة list/get/kpis بس. */
+const MUSE_BRIDGE_OPS = { list: 1, get: 1, kpis: 1 };
+async function museBridge(request, body) {
+  const token = request.headers.get('x-muse-bridge-token') || '';
+  if (token.length < 32 || /\s/.test(token))
+    return out(JSON.stringify({ ok: false, error: 'unauthorized' }), null, 401);
+  let d;
+  try { d = JSON.parse(body); } catch (e) { return out(JSON.stringify({ ok: false, error: 'bad request' }), null, 400); }
+  if (!d || d.action !== 'museWhatsAppBridge' || !MUSE_BRIDGE_OPS[d.operation])
+    return out(JSON.stringify({ ok: false, error: 'read-only bridge: operation not allowed' }), null, 403);
+  d.bridgeToken = token;   /* الهيدر هو المصدر الوحيد؛ أي bridgeToken في الجسم بيتلغي */
+  const r = await fetch(GAS_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(d), redirect: 'follow' });
+  return out(await r.text());
+}
 
 function out(body, extra, status) {
   return new Response(body, { status: status || 200, headers: Object.assign({ 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, CORS, extra || {}) });
@@ -174,8 +191,13 @@ export default {
       return new Response('ok');
     }
     if (request.method !== 'POST') return new Response('ok');
-    /* ويبهوك واتساب: زي ما هو */
     const body = await request.text();
+    /* جسر البومة: طلب متزامن بهيدر التوكن، مش ويبهوك */
+    if (request.headers.has('x-muse-bridge-token') || body.indexOf('"museWhatsAppBridge"') >= 0) {
+      try { return await museBridge(request, body); }
+      catch (e) { return out(JSON.stringify({ ok: false, proxyError: true, error: 'السيرفر السريع مش متاح' }), null, 502); }
+    }
+    /* ويبهوك واتساب: زي ما هو */
     ctx.waitUntil(fetch(GAS_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body, redirect: 'follow' }));
     return new Response('ok');
   }

@@ -209,6 +209,8 @@ function doPost(e) {
     }
 
     if (data.action === 'novaWhatsAppBridge') return jsonResponseStaff(novaWaBridge_(data));
+    if (data.action === 'museWhatsAppBridge') return jsonResponseStaff(museWaBridge_(data));
+    if (data.action === 'setMuseWaBridgeToken') return jsonResponseStaff(adminPinOk_(data.pin) ? museWaSetToken_(data) : { ok: false, pinError: true, error: 'الرقم السري غلط' });
     if (data.action === 'novaBridgeConfig') return jsonResponseStaff(novaBridgeConfig_(data));
     /* 🟢 واتساب */
     if (data.object === 'whatsapp_business_account') {

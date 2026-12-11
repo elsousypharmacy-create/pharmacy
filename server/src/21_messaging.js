@@ -72,7 +72,8 @@ function waInfo() {   /* للوحة: الحالة + اللي تحطه في Meta 
   return { ok: true, hasToken: !!waToken_(), phoneId: waPhoneId_(), verifyToken: waVerifyToken_(),
            callbackUrl: WEB_APP_URL, relayUrl: aiKey_('TG_RELAY_URL') || '',
            lastIn: aiKey_('WA_LAST_IN') || '', lastEcho: aiKey_('WA_LAST_ECHO') || '', lastField: aiKey_('WA_LAST_FIELD') || '', lastErr: aiKey_('WA_LAST_ERR') || '',
-           wabaId: aiKey_('WA_WABA_ID') || '1121417500291242', wabaCustom: !!aiKey_('WA_WABA_ID') };
+           wabaId: aiKey_('WA_WABA_ID') || '1121417500291242', wabaCustom: !!aiKey_('WA_WABA_ID'),
+           museBridgeTokenSet: museWaTokenSet_() };
 }
 /* حفظ التوكن من اللوحة (بالرقم السري) — التوكن بيتكتب بس، عمره ما بيرجع للوحة */
 function setWaConfig(d) {

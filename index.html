@@ -6549,7 +6549,11 @@ function loadWa(){
       '<input id="waPid" inputmode="numeric" placeholder="Phone number ID (سيبه فاضي لو مش هتغيّره)" class="chat-search" dir="ltr">' +
       '<input id="waWid" inputmode="numeric" placeholder="WABA ID — رقم حساب واتساب (سيبه فاضي لو مش هتغيّره)" class="chat-search" dir="ltr">' +
       '<button class="btn btn-primary" onclick="saveWa()">💾 احفظ</button>' +
-      '<button class="btn btn-quiet" onclick="waSub()">🔗 اربط حساب الواتساب بالبوت</button><div id="wasub"></div>';
+      '<button class="btn btn-quiet" onclick="waSub()">🔗 اربط حساب الواتساب بالبوت</button><div id="wasub"></div>' +
+      '<div class="group-title">🦉 البومة (Muse) — قراءة ومتابعة بس</div>' +
+      row('توكن جسر البومة', d.museBridgeTokenSet ? '✅ متحط — قراءة بس، مفيش رد ولا إرسال' : '❌ لسه — حط توكن 32 حرف على الأقل') +
+      '<input id="museWaTok" type="password" autocomplete="off" placeholder="الصق توكن البومة (32+ حرف، نفس اللي هتحطه في خزنة Muse)" class="chat-search" dir="ltr">' +
+      '<button class="btn btn-primary" onclick="saveMuseWa()">💾 احفظ توكن البومة</button>';
   }).catch(function(){ b.innerHTML = '<div class="state err">' + tr('failed') + '</div>'; });
 }
 var CAM_RECORD_BUSY = false;
@@ -7175,6 +7179,14 @@ function saveWa(){
   if (!tok && !pid && !wid){ toast('لا توجد حاجة تتحفظ'); return; }
   post({ action: 'setWaConfig', token: tok, phoneId: pid, wabaId: wid, pin: adminPin() }).then(function(d){
     if (d && d.ok){ toast('✓ تم الحفظ'); loadWa(); }
+    else { if (d && d.pinError) try { localStorage.removeItem('adminPin'); } catch (e) {} toast((d && d.error) || tr('failed')); }
+  }).catch(function(){ toast(tr('failed')); });
+}
+function saveMuseWa(){
+  var tok = (document.getElementById('museWaTok').value || '').trim();
+  if (tok.length < 32){ toast('التوكن لازم 32 حرف على الأقل'); return; }
+  post({ action: 'setMuseWaBridgeToken', token: tok, pin: adminPin() }).then(function(d){
+    if (d && d.ok){ toast('✓ اتحفظ توكن البومة — قراءة بس'); loadWa(); }
     else { if (d && d.pinError) try { localStorage.removeItem('adminPin'); } catch (e) {} toast((d && d.error) || tr('failed')); }
   }).catch(function(){ toast(tr('failed')); });
 }

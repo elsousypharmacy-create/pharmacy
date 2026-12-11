@@ -14,6 +14,12 @@ Read this first when you start a new session on this repo. It has **no secrets**
 - **Cloudflare Worker** `worker/worker.js`: cache layer in front of Apps Script (read endpoints, stale up to 6 h). It can be deployed through the connected Cloudflare plugin; see the latest verified deployment checkpoint below.
 - **Data sources (Google Drive):** POS export files in the sales folder (`sales<date>.txt`, `Returnsales<date>.txt`, `debits<date>.txt`), the POS daily-stats sheet, the POS closing PDFs (daily and per shift), camera frames.
 
+## Muse (البومة) WhatsApp read-only bridge (2026-12-11)
+- Ahmed approved «قراءة ومتابعة بس» for Muse on pharmacy WhatsApp: no replying/sending. New `server/src/42b_muse_whatsapp_bridge.js`: POST `{action:'museWhatsAppBridge', bridgeToken, operation:'list'|'get'|'kpis'}`; every mutation op (`reply`/`sendMedia`/`hold`/`autoReplySet`/…) is explicitly rejected. Auth = dedicated Script Property `MUSE_WA_BRIDGE_TOKEN` (≥32 chars, digest compared); inactive until Ahmed sets it.
+- Privacy: opaque chat `ref` (SHA-256 of chat id + token) instead of phone-embedding chat ids, phones masked to last 3 digits, no customer names/photo ids, numbers in message text masked, KPI waiting list → count only.
+- Ahmed sets/rotates the token in dashboard Settings → الواتساب والردود → «🦉 البومة» (admin PIN, write-only, `setMuseWaBridgeToken`) and puts the same value in Muse's Secure Vault. `waInfo` exposes only `museBridgeTokenSet` boolean.
+- Test: `node tools/test-muse-wa-bridge.cjs` (auth, masking, mutation rejection, PIN-gated token set). Deploy: «🔄 حدّث السيرفر» or auto-update trigger, same as any server change. No WhatsApp message was sent.
+
 ## Split-payment double-count fix (2026-12-11)
 - Bug: `paid = netpaid + paid2` in rawDay/staff/customers/SMS/closing-returns/Gemini export double-counted the second payment, because PharmaClick `netpaid = paid1 + paid2` (2026-12-10: dashboard net sales 4,894 vs correct 4,779.23; invoice 19758: 315 = 200 cash + 115 credit, was counted 430).
 - Fix: single `invoicePaid_(netpaid, paid1, paid2)` helper in `server/src/10_staff_stats.js` (returns netpaid; falls back to paid1+paid2 only if netpaid missing), used at every site. Cache keys bumped (`rawday4_`, `close3_`) so corrected past days are not served from the 6 h cache. Test: `node tools/test-invoice-paid.cjs` (split 200+115 counts 315 once across rawDay/staff/SMS/closing/visits).

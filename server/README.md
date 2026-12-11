@@ -5,6 +5,13 @@
 - After editing `src/`: `node tools/build-server.js` (and `--check` to confirm it is current).
 - `tools/verify-split.js <old Code.js> <acorn path>` proves the bundle is equivalent to a given single-file original.
 
+## Muse (البومة) WhatsApp bridge — read-only (Script Properties)
+Ahmed approved read/monitor only (2026-12-11); no replying or sending.
+- `MUSE_WA_BRIDGE_TOKEN` — at least 32 chars, set by Ahmed himself in dashboard Settings → الواتساب والردود → «🦉 البومة» (POST `setMuseWaBridgeToken`, admin PIN, write-only) or directly in Script Properties. Same value goes into Muse's Secure Vault. Never commit or log it.
+- POST to the web-app `/exec` URL: `{action:'museWhatsAppBridge', bridgeToken, operation}` with `operation` = `list` (optional `limit` ≤100), `get` (`ref` from list, optional `limit` ≤300), or `kpis` (`preset` today/7d/30d/yesterday or custom from/to). Everything else — `reply`, `sendMedia`, `hold`, `autoReplySet`, … — is rejected as read-only.
+- Privacy: chat ids embed phone numbers, so responses carry an opaque `ref` (SHA-256 of chat id + token) instead of the raw id, phones masked to last 3 digits, no customer names, no photo file ids, phone numbers inside message text masked, KPI waiting list reduced to a count.
+- Test: `node tools/test-muse-wa-bridge.cjs`.
+
 ## NOVA Rx WhatsApp forward + auto-reply switch (Script Properties)
 All off by default: with these unset the bot behaves exactly as before.
 - `NOVA_WA_BRIDGE_URL` — full URL of NOVA's `/api/v1/webhooks/whatsapp-bridge`. Inbound WhatsApp messages and the bot's own sent replies are POSTed there (`src/43_nova_wa_forward.js`), fire-and-forget, deduped by message id (6h), never throws or delays the customer reply.

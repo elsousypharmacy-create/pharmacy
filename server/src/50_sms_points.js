@@ -62,7 +62,7 @@ function getUniqueSaleInvoices(dateStr) {
         var discount = parseFloat(vals[27]) || 0;
         var netpaid = parseFloat(vals[35]) || 0;
         var paid2 = parseFloat(vals[39]) || 0;
-        var realPaid = netpaid + paid2;
+        var realPaid = invoicePaid_(netpaid, vals[37], paid2);
         var grandtotal = parseFloat(vals[40]) || 0;
         var customername = vals[44] ? vals[44].trim() : '';
         var customerphone = vals[45] ? vals[45].trim() : '';

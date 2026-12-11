@@ -4,7 +4,7 @@
 
 function rawDay_(dateStr) {
   var today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
-  var ck = 'rawday3_' + dateStr, cache = CacheService.getScriptCache();
+  var ck = 'rawday4_' + dateStr, cache = CacheService.getScriptCache();
   if (dateStr < today) { var c = cache.get(ck); if (c) return JSON.parse(c); }
   var folder = DriveApp.getFolderById(SALES_FOLDER);
   var read = function (name) { var it = folder.getFilesByName(name); return it.hasNext() ? it.next().getBlob().getDataAsString('UTF-8') : ''; };
@@ -22,7 +22,7 @@ function rawDay_(dateStr) {
       var ben = parseFloat(v[54]) || 0;
       out.profit += type === 'sale' ? ben : -ben;
       var key = v[1] + '_' + type; if (seen[key]) continue; seen[key] = 1;
-      var paid = (parseFloat(v[35]) || 0) + (parseFloat(v[39]) || 0);
+      var paid = invoicePaid_(v[35], v[37], v[39]);
       if (type === 'sale') {
         out.invoices++; out.gross += paid; out.disc += parseFloat(v[27]) || 0;
         var ph = String(v[45] || '').trim();

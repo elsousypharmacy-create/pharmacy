@@ -125,7 +125,7 @@ function getCustomerProfile(phone) {
             if (!inv[id]) inv[id] = { date: dateStr, invoice: id, items: [], total: 0 };
             inv[id].items.push({ name: (v[6] ? v[6].trim() : (v[5] ? v[5].trim() : '؟')),
                                  qty: parseFloat(v[7]) || 0 });
-            inv[id].total = (parseFloat(v[35]) || 0) + (parseFloat(v[39]) || 0);
+            inv[id].total = invoicePaid_(v[35], v[37], v[39]);
           } catch (e) { continue; }
         }
       }
@@ -170,7 +170,7 @@ function visitDay_(folder, dateStr) {
         if ((v[2] ? v[2].trim() : '') !== 'sale') continue;
         var ph = canonicalEgyptPhone_(v[45]);
         if (!ph || ph.length < 10) continue;
-        inv[v[1]] = { p: ph, s: (parseFloat(v[35]) || 0) + (parseFloat(v[39]) || 0) };
+        inv[v[1]] = { p: ph, s: invoicePaid_(v[35], v[37], v[39]) };
       } catch (e) { continue; }
     }
   }

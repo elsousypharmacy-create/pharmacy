@@ -7,7 +7,7 @@ var CLOSE_PDF_FOLDER_ = '19EZWuzPtOIyr-9mpEKTKiKqeIylZ5a3v';   // PDF التقف
 
 function closingDay_(dateStr) {
   var today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
-  var ck = 'close2_' + dateStr, cache = CacheService.getScriptCache();
+  var ck = 'close3_' + dateStr, cache = CacheService.getScriptCache();
   var folder = DriveApp.getFolderById(SALES_FOLDER);
   var files = {}, versions = [];
   ['sales', 'Returnsales', 'debits'].forEach(function (prefix) {
@@ -31,7 +31,7 @@ function closingDay_(dateStr) {
       if (!v || v.length < 56) continue;
       var type = String(v[2]).trim(); if (type !== 'sale' && type !== 'return') continue;
       var key = v[1] + '_' + type; if (seen[key]) continue; seen[key] = 1;
-      if (type === 'return') { ret += (parseFloat(v[35]) || 0) + (parseFloat(v[39]) || 0); retN++; continue; }
+      if (type === 'return') { ret += invoicePaid_(v[35], v[37], v[39]); retN++; continue; }
       inv++;
       var p1 = parseFloat(v[37]) || 0, p2 = parseFloat(v[39]) || 0;
       var w1 = String(v[36]).trim() || '1', w2 = String(v[38]).trim() || '1';

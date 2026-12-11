@@ -131,7 +131,7 @@ function gemParseDay_(folder, dateStr, companies) {
     var cust = gemTxt_(o.customername), ph = gemTxt_(o.customerphone);
     var qty = gemNum_(o.qty), price = gemNum_(o.price), tot = gemNum_(o.totprice) || Math.round(qty * price * 100) / 100;
     var cost = gemNum_(o.totnetcoast), ben = gemNum_(o.totbenefit);
-    var paidInv = gemNum_(o.netpaid) + gemNum_(o.paid2);
+    var paidInv = invoicePaid_(o.netpaid, o.paid1, o.paid2);
     if (type === 'sale') {
       R.lines.push([d, tm, gemTxt_(o.salesinvid), cust, ph, emp, name, en, gemTxt_(o.code), qty, price,
         gemNum_(o.beforeofferprice), tot, cost, ben, gemTxt_(o.expire)]);

@@ -14,6 +14,11 @@ Read this first when you start a new session on this repo. It has **no secrets**
 - **Cloudflare Worker** `worker/worker.js`: cache layer in front of Apps Script (read endpoints, stale up to 6 h). It can be deployed through the connected Cloudflare plugin; see the latest verified deployment checkpoint below.
 - **Data sources (Google Drive):** POS export files in the sales folder (`sales<date>.txt`, `Returnsales<date>.txt`, `debits<date>.txt`), the POS daily-stats sheet, the POS closing PDFs (daily and per shift), camera frames.
 
+## Split-payment double-count fix (2026-12-11)
+- Bug: `paid = netpaid + paid2` in rawDay/staff/customers/SMS/closing-returns/Gemini export double-counted the second payment, because PharmaClick `netpaid = paid1 + paid2` (2026-12-10: dashboard net sales 4,894 vs correct 4,779.23; invoice 19758: 315 = 200 cash + 115 credit, was counted 430).
+- Fix: single `invoicePaid_(netpaid, paid1, paid2)` helper in `server/src/10_staff_stats.js` (returns netpaid; falls back to paid1+paid2 only if netpaid missing), used at every site. Cache keys bumped (`rawday4_`, `close3_`) so corrected past days are not served from the 6 h cache. Test: `node tools/test-invoice-paid.cjs` (split 200+115 counts 315 once across rawDay/staff/SMS/closing/visits).
+- Deploy: server-only change; live Apps Script picks it up via «🔄 حدّث السيرفر» or the 15-min auto-update trigger. Worker/dashboard frontend unchanged. Historical staff-sheet/points-log rows and stored «زيارات يومية» spend were not rewritten.
+
 ## What exists (built recently)
 - **الديون:** list by age buckets with search; one card per customer even if the phone changed (merge by customer id, or by name + balance); credits (customers who have money with us); negative balances handled; last payment, seller, per-employee totals. SMS debt reminders are **switched off** (`DEBT_SMS_ENABLED = false`).
 - **الميزانية:** assets/liabilities from the POS daily report (net debt, stock at cost, company claims, agent commissions) + numbers Ahmed enters (cash, bank, salaries), and a saved starting point.

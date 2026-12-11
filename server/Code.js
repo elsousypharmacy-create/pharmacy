@@ -347,6 +347,15 @@ function getSystemDailyTotals() {
 // ==== MODULE 10_staff_stats (split from server/Code.js; load order = file name order) ====
 
 
+/* PharmaClick: netpaid = paid1 + paid2 (اتأكدنا 2026-12-10، فاتورة 19758: 315 = 200 + 115).
+   ممنوع نجمع paid2 على netpaid — كده الدفع التاني بيتحسب مرتين وبيضخّم المبيعات.
+   بنرجع لـ paid1 + paid2 بس لو netpaid نفسه مش موجود. */
+function invoicePaid_(netpaid, paid1, paid2) {
+  var net = parseFloat(netpaid) || 0;
+  if (net) return net;
+  return (parseFloat(paid1) || 0) + (parseFloat(paid2) || 0);
+}
+
 const EMPLOYEES = {
   '1': 'الدكتور',
   '2': 'دكتور عبدالسلام',
@@ -642,7 +651,7 @@ function getDayInvoices(dateStr) {
           const custname = vals[44] ? vals[44].trim() : '';
           const netpaid = parseFloat(vals[35]) || 0;
           const paid2 = parseFloat(vals[39]) || 0;
-          const realPaid = netpaid + paid2;
+          const realPaid = invoicePaid_(netpaid, vals[37], paid2);
           const discount = parseFloat(vals[27]) || 0;
 
           /* Pharmaclick بيكتب "/" كده &#47; — بنرجّعها لشكلها */
@@ -771,7 +780,7 @@ function parseStaffStats(content, today, minInvoiceId) {
       const grandtotal = parseFloat(vals[40]) || 0;
       const netpaid = parseFloat(vals[35]) || 0;
       const paid2 = parseFloat(vals[39]) || 0;
-      const realPaid = netpaid + paid2;
+      const realPaid = invoicePaid_(netpaid, vals[37], paid2);
       const discount = parseFloat(vals[27]) || 0;
       const itemProfit = vals.length > 54 ? (parseFloat(vals[54]) || 0) : 0;
 
@@ -5373,7 +5382,7 @@ function getCustomerProfile(phone) {
             if (!inv[id]) inv[id] = { date: dateStr, invoice: id, items: [], total: 0 };
             inv[id].items.push({ name: (v[6] ? v[6].trim() : (v[5] ? v[5].trim() : '؟')),
                                  qty: parseFloat(v[7]) || 0 });
-            inv[id].total = (parseFloat(v[35]) || 0) + (parseFloat(v[39]) || 0);
+            inv[id].total = invoicePaid_(v[35], v[37], v[39]);
           } catch (e) { continue; }
         }
       }
@@ -5418,7 +5427,7 @@ function visitDay_(folder, dateStr) {
         if ((v[2] ? v[2].trim() : '') !== 'sale') continue;
         var ph = canonicalEgyptPhone_(v[45]);
         if (!ph || ph.length < 10) continue;
-        inv[v[1]] = { p: ph, s: (parseFloat(v[35]) || 0) + (parseFloat(v[39]) || 0) };
+        inv[v[1]] = { p: ph, s: invoicePaid_(v[35], v[37], v[39]) };
       } catch (e) { continue; }
     }
   }
@@ -6682,7 +6691,7 @@ function getUniqueSaleInvoices(dateStr) {
         var discount = parseFloat(vals[27]) || 0;
         var netpaid = parseFloat(vals[35]) || 0;
         var paid2 = parseFloat(vals[39]) || 0;
-        var realPaid = netpaid + paid2;
+        var realPaid = invoicePaid_(netpaid, vals[37], paid2);
         var grandtotal = parseFloat(vals[40]) || 0;
         var customername = vals[44] ? vals[44].trim() : '';
         var customerphone = vals[45] ? vals[45].trim() : '';
@@ -9021,7 +9030,7 @@ function eventRows_() {
 
 function rawDay_(dateStr) {
   var today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
-  var ck = 'rawday3_' + dateStr, cache = CacheService.getScriptCache();
+  var ck = 'rawday4_' + dateStr, cache = CacheService.getScriptCache();
   if (dateStr < today) { var c = cache.get(ck); if (c) return JSON.parse(c); }
   var folder = DriveApp.getFolderById(SALES_FOLDER);
   var read = function (name) { var it = folder.getFilesByName(name); return it.hasNext() ? it.next().getBlob().getDataAsString('UTF-8') : ''; };
@@ -9039,7 +9048,7 @@ function rawDay_(dateStr) {
       var ben = parseFloat(v[54]) || 0;
       out.profit += type === 'sale' ? ben : -ben;
       var key = v[1] + '_' + type; if (seen[key]) continue; seen[key] = 1;
-      var paid = (parseFloat(v[35]) || 0) + (parseFloat(v[39]) || 0);
+      var paid = invoicePaid_(v[35], v[37], v[39]);
       if (type === 'sale') {
         out.invoices++; out.gross += paid; out.disc += parseFloat(v[27]) || 0;
         var ph = String(v[45] || '').trim();
@@ -9645,7 +9654,7 @@ var CLOSE_PDF_FOLDER_ = '19EZWuzPtOIyr-9mpEKTKiKqeIylZ5a3v';   // PDF التقف
 
 function closingDay_(dateStr) {
   var today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
-  var ck = 'close2_' + dateStr, cache = CacheService.getScriptCache();
+  var ck = 'close3_' + dateStr, cache = CacheService.getScriptCache();
   var folder = DriveApp.getFolderById(SALES_FOLDER);
   var files = {}, versions = [];
   ['sales', 'Returnsales', 'debits'].forEach(function (prefix) {
@@ -9669,7 +9678,7 @@ function closingDay_(dateStr) {
       if (!v || v.length < 56) continue;
       var type = String(v[2]).trim(); if (type !== 'sale' && type !== 'return') continue;
       var key = v[1] + '_' + type; if (seen[key]) continue; seen[key] = 1;
-      if (type === 'return') { ret += (parseFloat(v[35]) || 0) + (parseFloat(v[39]) || 0); retN++; continue; }
+      if (type === 'return') { ret += invoicePaid_(v[35], v[37], v[39]); retN++; continue; }
       inv++;
       var p1 = parseFloat(v[37]) || 0, p2 = parseFloat(v[39]) || 0;
       var w1 = String(v[36]).trim() || '1', w2 = String(v[38]).trim() || '1';
@@ -14350,7 +14359,7 @@ function gemParseDay_(folder, dateStr, companies) {
     var cust = gemTxt_(o.customername), ph = gemTxt_(o.customerphone);
     var qty = gemNum_(o.qty), price = gemNum_(o.price), tot = gemNum_(o.totprice) || Math.round(qty * price * 100) / 100;
     var cost = gemNum_(o.totnetcoast), ben = gemNum_(o.totbenefit);
-    var paidInv = gemNum_(o.netpaid) + gemNum_(o.paid2);
+    var paidInv = invoicePaid_(o.netpaid, o.paid1, o.paid2);
     if (type === 'sale') {
       R.lines.push([d, tm, gemTxt_(o.salesinvid), cust, ph, emp, name, en, gemTxt_(o.code), qty, price,
         gemNum_(o.beforeofferprice), tot, cost, ben, gemTxt_(o.expire)]);

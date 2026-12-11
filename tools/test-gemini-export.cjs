@@ -17,8 +17,8 @@ function line(d, inv, type, item, qty, price, ben, extra) {
 }
 function writeDay(d, k) {
   const L = [line(d, 100 + k, 'sale', 'صنف أ', 2, 50, 20, { netpaid: 100, paid1: 100, paid2: 0, discount: 0 }),
-             line(d, 101 + k, 'sale', 'صنف ب', 1, 30, 5, { netpaid: 20, paid1: 20, paid2: 10, discount: 0 }),
-             line(d, 101 + k, 'sale', 'صنف &#47; ج', 1, 0, 0, { netpaid: 20, paid1: 20, paid2: 10, discount: 0 })];
+             line(d, 101 + k, 'sale', 'صنف ب', 1, 30, 5, { netpaid: 30, paid1: 20, paid2: 10, discount: 0 }),
+             line(d, 101 + k, 'sale', 'صنف &#47; ج', 1, 0, 0, { netpaid: 30, paid1: 20, paid2: 10, discount: 0 })];
   fs.writeFileSync(path.join(DATA, 'sales' + d + '.txt'), '\n' + SALES_HEAD + ' VALUES\n' + L.join(',\n') + ';\n');
   fs.writeFileSync(path.join(DATA, 'Returnsales' + d + '.txt'), '\n' + SALES_HEAD + ' VALUES\n' +
     line(d, 900 + k, 'return', 'صنف أ', 1, 50, 10, { netpaid: 50, paid2: 0, returnsaledid: 100 + k }) + ';\n');
@@ -100,6 +100,7 @@ const d1 = day(1), R = vm.runInContext('gemParseDay_', ctx)(folder, d1, { '81': 
 ok(R.inv.length === 2 && R.lines.length === 3 && R.ret.length === 1 && R.pur.length === 1 && R.debt.length === 1, 'parses invoices/lines/returns/purchases/debts');
 ok(R.lines[2][6] === 'صنف / ج', 'decodes &#47; in item names');
 ok(R.inv[1][10] === 'كاش' && R.inv[1][12] === 'فيزا' && R.inv[1][13] === 10, 'split payment: cash + card');
+ok(R.inv[1][9] === 30, 'split payment counted once: netpaid=paid1+paid2=30, not 40 (' + R.inv[1][9] + ')');
 ok(R.pur[0][4] === 'مورد تجربة' && R.pur[0][13] === 350, 'purchase supplier name and total');
 ok(R.debt[0][4] === 'تحصيل' && R.debt[0][5] === 200, 'debt collection from before/after');
 ok(R.inv[0][4] === '01000000000', 'phone keeps leading zero');

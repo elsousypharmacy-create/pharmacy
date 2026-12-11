@@ -1,6 +1,15 @@
 // ==== MODULE 10_staff_stats (split from server/Code.js; load order = file name order) ====
 
 
+/* PharmaClick: netpaid = paid1 + paid2 (اتأكدنا 2026-12-10، فاتورة 19758: 315 = 200 + 115).
+   ممنوع نجمع paid2 على netpaid — كده الدفع التاني بيتحسب مرتين وبيضخّم المبيعات.
+   بنرجع لـ paid1 + paid2 بس لو netpaid نفسه مش موجود. */
+function invoicePaid_(netpaid, paid1, paid2) {
+  var net = parseFloat(netpaid) || 0;
+  if (net) return net;
+  return (parseFloat(paid1) || 0) + (parseFloat(paid2) || 0);
+}
+
 const EMPLOYEES = {
   '1': 'الدكتور',
   '2': 'دكتور عبدالسلام',
@@ -296,7 +305,7 @@ function getDayInvoices(dateStr) {
           const custname = vals[44] ? vals[44].trim() : '';
           const netpaid = parseFloat(vals[35]) || 0;
           const paid2 = parseFloat(vals[39]) || 0;
-          const realPaid = netpaid + paid2;
+          const realPaid = invoicePaid_(netpaid, vals[37], paid2);
           const discount = parseFloat(vals[27]) || 0;
 
           /* Pharmaclick بيكتب "/" كده &#47; — بنرجّعها لشكلها */
@@ -425,7 +434,7 @@ function parseStaffStats(content, today, minInvoiceId) {
       const grandtotal = parseFloat(vals[40]) || 0;
       const netpaid = parseFloat(vals[35]) || 0;
       const paid2 = parseFloat(vals[39]) || 0;
-      const realPaid = netpaid + paid2;
+      const realPaid = invoicePaid_(netpaid, vals[37], paid2);
       const discount = parseFloat(vals[27]) || 0;
       const itemProfit = vals.length > 54 ? (parseFloat(vals[54]) || 0) : 0;
 

@@ -1629,6 +1629,19 @@ function homeDay(i){
   if (ch && HOME_DAYS) ch.innerHTML = homeChart(HOME_DAYS, HOME_LIST[13] && HOME_LIST[13].live ? HOME_LIST[13].sales : 0, !(HOME_LIST[13] && HOME_LIST[13].live), goalOf('daily_sales', 10000));
 }
 function isoAdd(s, n){ var d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+/* يوم ملخص الفواتير (from=to) — عشان منعرضش أرقام يوم على إنها يوم تاني */
+function homeSummaryDay(sm){ return sm && sm.ok && sm.source === 'pos-invoices-v1' && sm.from && sm.from === sm.to ? sm.from : ''; }
+/* أمس كامل: الموظفين + ملخص الفواتير لنفس اليوم */
+function homeYesterdayKpi(todayStr){
+  var y = isoAdd(todayStr, -1);
+  return Promise.all([ api('getStaffKPI', { range: 'yesterday' }), api('getMonthTotalsRaw', { from: y, to: y }) ]).then(function(r){
+    var k = r[0] && r[0].employees ? r[0] : { employees: [] }, sm = r[1];
+    if (!(sm && sm.ok && sm.source === 'pos-invoices-v1' && homeSummaryDay(sm) === y)) return null;
+    k._yesterday = 1; k._salesSummary = sm;
+    HOME_YK = { day: todayStr, k: k };
+    return k;
+  });
+}
 function homeChart(days, salesT, isStale, g){
   var today = cairoNow().date, map = {};
   (days || []).forEach(function(x){ map[x.date] = x; });
@@ -2529,7 +2542,7 @@ function pgHome(){
     // A hard page reload must not paint a provisional home snapshot before the
     // authoritative invoice summary arrives: that causes net to dip and average to dash.
     // Show only the last verified invoice-backed snapshot immediately; refresh silently.
-    if (seed && seed.b && seed.kpi && seed.kpi._salesSummary && seed.kpi._salesSummary.ok && seed.kpi._salesSummary.source==='pos-invoices-v1' && [seed.kpi._salesSummary.net_sales,seed.kpi._salesSummary.profit_total,seed.kpi._salesSummary.avg_invoice].every(function(v){return typeof v==='number' && isFinite(v);})) drawHome(seed.b,seed.kpi,true);
+    if (seed && seed.b && seed.kpi && seed.kpi._salesSummary && seed.kpi._salesSummary.ok && seed.kpi._salesSummary.source==='pos-invoices-v1' && (homeSummaryDay(seed.kpi._salesSummary)===cairoNow().date || (seed.kpi._yesterday && homeSummaryDay(seed.kpi._salesSummary)===isoAdd(cairoNow().date,-1))) && [seed.kpi._salesSummary.net_sales,seed.kpi._salesSummary.profit_total,seed.kpi._salesSummary.avg_invoice].every(function(v){return typeof v==='number' && isFinite(v);})) drawHome(seed.b,seed.kpi,true);
     else busy(box);
   }
 
@@ -2542,6 +2555,16 @@ function pgHome(){
       var summary=res[2], today=cairoNow().date;
       var complete=summary && summary.ok && summary.source==='pos-invoices-v1' &&
         Array.isArray(summary.daily) && summary.daily.some(function(x){return x.date===today;});
+      if(!complete && summary && summary.ok && summary.source==='pos-invoices-v1' && summary.from===today){
+        /* بعد 12 بالليل ولسه مفيش فاتورة النهارده: نعرض أمس كامل من ملفات نظام البيع
+           (بدل ما الصفحة تفضل ماسكة نسخة قديمة ومكتوب عليها تاريخ النهارده) */
+        return homeYesterdayKpi(today).then(function(k){
+          if(!k){ var sy=document.getElementById('sync'); if(sy){sy.textContent=tr('cached')+' · '+tr('refreshing');sy.classList.add('old');} return; }
+          cacheSet('home', {}, { b: res[0], kpi: k });
+          markSync();
+          drawHome(res[0], k, false);
+        });
+      }
       if(!complete){
         var sync=document.getElementById('sync');
         if(sync){sync.textContent=tr('cached')+' · '+tr('refreshing');sync.classList.add('old');}
@@ -2643,8 +2666,12 @@ function drawHome(b, kpi, isOld){
        والمبيعات مش صفر → الرقم ده بتاع يوم فات. */
     var upd = String(d.updated_at || '');
     var updDay = (upd.match(/\d{4}-\d{2}-\d{2}/) || [''])[0];
+    if (!updDay){ var um = upd.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (um) updDay = um[3] + '-' + ('0' + um[2]).slice(-2) + '-' + ('0' + um[1]).slice(-2); }
     var todayStr = cairoNow().date;
     var isStaleDay = !!kpi._yesterday || (updDay && updDay < todayStr) || (tot.inv === 0 && salesT > 0);
+    /* نسخة محفوظة من يوم فات (مثلاً بعد 12 بالليل): دي أرقام أمس، مش النهارده */
+    var sumDay = homeSummaryDay(kpi._salesSummary);
+    if (sumDay && sumDay < todayStr) isStaleDay = true;
 
     if(kpi._salesSummary && kpi._salesSummary.source==='pos-invoices-v1' && kpi._salesSummary.daily && kpi._salesSummary.daily.some(function(x){return x.date===todayStr;}))isStaleDay=false;
     /* قبل أول فاتورة: نعرض أمس كامل من شيت الموظفين (نفس مصدر صفحة الفريق والأداء) */
@@ -2652,8 +2679,8 @@ function drawHome(b, kpi, isOld){
       var yk = HOME_YK && HOME_YK.day === todayStr ? HOME_YK.k : null;
       if (yk){ kpi = yk; }
       else {
-        api('getStaffKPI', { range: 'yesterday' }).then(function(k){
-          if (k && k.employees){ k._yesterday = 1; HOME_YK = { day: todayStr, k: k }; if (CUR === 'sales' && TAB === 0) drawHome(b, k, isOld); }
+        homeYesterdayKpi(todayStr).then(function(k){
+          if (k && CUR === 'sales' && TAB === 0) drawHome(b, k, isOld);
         }).catch(logErr);
       }
       if (yk){ emps = kpi.employees || []; tot = { inv:0, reg:0, nreg:0, newc:0, rep:0, disc:0, ret:0 };
@@ -2674,7 +2701,8 @@ function drawHome(b, kpi, isOld){
     var retCnt = emps.reduce(function(s, e){ return s + (e.returns || 0); }, 0), retVal = emps.reduce(function(s, e){ return s + (e.returns_val || 0); }, 0);
 
     var canonical=kpi._salesSummary,canonicalReady=canonical && canonical.ok && canonical.source==='pos-invoices-v1';
-    if(!isStaleDay && canonicalReady){salesT=canonical.net_sales;profitT=canonical.profit_total;avgInv=canonical.avg_invoice;retVal=canonical.returns_value_total;retCnt=canonical.returns_total;tot.inv=canonical.invoices_total;}
+    var canonDay=homeSummaryDay(canonical);
+    if(canonicalReady && (isStaleDay ? (kpi._yesterday && canonDay===isoAdd(todayStr,-1)) : canonDay===todayStr)){salesT=canonical.net_sales;profitT=canonical.profit_total;avgInv=canonical.avg_invoice;retVal=canonical.returns_value_total;retCnt=canonical.returns_total;tot.inv=canonical.invoices_total;}
     // A partial POS bundle can report a lower provisional net and no invoice average.
     // Do not replace an already displayed canonical total with this provisional snapshot.
     // Wait for the complete invoice summary instead of showing a misleading dip/dash.

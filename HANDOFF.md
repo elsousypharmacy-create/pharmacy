@@ -26,6 +26,10 @@ Read this first when you start a new session on this repo. It has **no secrets**
 - Fix: single `invoicePaid_(netpaid, paid1, paid2)` helper in `server/src/10_staff_stats.js` (returns netpaid; falls back to paid1+paid2 only if netpaid missing), used at every site. Cache keys bumped (`rawday4_`, `close3_`) so corrected past days are not served from the 6 h cache. Test: `node tools/test-invoice-paid.cjs` (split 200+115 counts 315 once across rawDay/staff/SMS/closing/visits).
 - Deploy: server-only change; live Apps Script picks it up via «🔄 حدّث السيرفر» or the 15-min auto-update trigger. Worker/dashboard frontend unchanged. Historical staff-sheet/points-log rows and stored «زيارات يومية» spend were not rewritten.
 
+## Home after Cairo midnight (2026-12-11)
+- Bug: after 12 AM Cairo, `getMonthTotalsRaw{range:'today'}` has no row yet, so `loadHome` bailed out and the page stayed on the cached seed (a partial earlier snapshot of the previous day, e.g. 4,310 instead of 5,867) labelled as today.
+- Fix (index.html): before the first invoice, `loadHome` draws yesterday via `homeYesterdayKpi()` = staff KPI yesterday + `getMonthTotalsRaw{from:y,to:y}` (same source as the «أمس» tab). Seeds are painted only if their summary day is today, or a complete yesterday (`_yesterday`). Canonical numbers are used only when the summary's day equals the day the card shows. PharmaClick's `updated_at` "dd/mm/yyyy - hh:mm PM" is now parsed. Test: `node tools/test-home-midnight.js`.
+
 ## What exists (built recently)
 - **الديون:** list by age buckets with search; one card per customer even if the phone changed (merge by customer id, or by name + balance); credits (customers who have money with us); negative balances handled; last payment, seller, per-employee totals. SMS debt reminders are **switched off** (`DEBT_SMS_ENABLED = false`).
 - **الميزانية:** assets/liabilities from the POS daily report (net debt, stock at cost, company claims, agent commissions) + numbers Ahmed enters (cash, bank, salaries), and a saved starting point.

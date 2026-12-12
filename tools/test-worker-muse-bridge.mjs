@@ -44,6 +44,8 @@ for (const body of [
   { action: 'museWhatsAppBridge', operation: 'sendMedia' },
   { action: 'museWhatsAppBridge', operation: 'hold' },
   { action: 'museWhatsAppBridge', operation: 'autoReplySet', enabled: true },
+  { action: 'museStatusBridge', operation: 'reply' },
+  { action: 'museStatusBridge', operation: 'list' },
   { action: 'botReply', operation: 'list' },
   { operation: 'list' }
 ]) {
@@ -62,5 +64,13 @@ r = await post({ object: 'whatsapp_business_account', entry: [] });
 assert.strictEqual(r.status, 200);
 assert.strictEqual(await r.text(), 'ok');
 assert.strictEqual(sent.length, n + 1, 'الويبهوك لسه بيتبعت');
+
+/* status bridge: today بهيدر صح بيتبعت، والتوكن في الجسم مش URL */
+r = await post({ action: 'museStatusBridge', operation: 'today' }, { 'x-muse-bridge-token': TOK });
+assert.strictEqual(r.status, 200);
+d = JSON.parse(sent[sent.length - 1].init.body);
+assert.strictEqual(d.action, 'museStatusBridge'); assert.strictEqual(d.operation, 'today');
+assert.strictEqual(d.bridgeToken, TOK);
+assert.ok(!sent[sent.length - 1].url.includes(TOK));
 
 console.log('worker muse bridge: all tests passed');

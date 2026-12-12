@@ -21,14 +21,14 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods
    في هيدر X-Muse-Bridge-Token (من خزنة Muse) والـ Worker بيحطه في جسم الطلب
    bridgeToken قبل ما يبعته لـ Apps Script، ويرجع الرد على طول. التوكن عمره ما
    بيتحط في URL ولا بيتلوّج، والعمليات المسموحة list/get/kpis بس. */
-const MUSE_BRIDGE_OPS = { list: 1, get: 1, kpis: 1 };
+const MUSE_BRIDGE_OPS = { museWhatsAppBridge: { list: 1, get: 1, kpis: 1 }, museStatusBridge: { today: 1 } };
 async function museBridge(request, body) {
   const token = request.headers.get('x-muse-bridge-token') || '';
   if (token.length < 32 || /\s/.test(token))
     return out(JSON.stringify({ ok: false, error: 'unauthorized' }), null, 401);
   let d;
   try { d = JSON.parse(body); } catch (e) { return out(JSON.stringify({ ok: false, error: 'bad request' }), null, 400); }
-  if (!d || d.action !== 'museWhatsAppBridge' || !MUSE_BRIDGE_OPS[d.operation])
+  if (!d || !MUSE_BRIDGE_OPS[d.action] || !MUSE_BRIDGE_OPS[d.action][d.operation])
     return out(JSON.stringify({ ok: false, error: 'read-only bridge: operation not allowed' }), null, 403);
   d.bridgeToken = token;   /* الهيدر هو المصدر الوحيد؛ أي bridgeToken في الجسم بيتلغي */
   const r = await fetch(GAS_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(d), redirect: 'follow' });
@@ -193,7 +193,7 @@ export default {
     if (request.method !== 'POST') return new Response('ok');
     const body = await request.text();
     /* جسر البومة: طلب متزامن بهيدر التوكن، مش ويبهوك */
-    if (request.headers.has('x-muse-bridge-token') || body.indexOf('"museWhatsAppBridge"') >= 0) {
+    if (request.headers.has('x-muse-bridge-token') || body.indexOf('"museWhatsAppBridge"') >= 0 || body.indexOf('"museStatusBridge"') >= 0) {
       try { return await museBridge(request, body); }
       catch (e) { return out(JSON.stringify({ ok: false, proxyError: true, error: 'السيرفر السريع مش متاح' }), null, 502); }
     }

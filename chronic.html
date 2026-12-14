@@ -153,7 +153,7 @@ function dueText(due, today){
 }
 function openInCalls(r){
   const t = S.data.today, late = stateOf(r.due, t) === 'late';
-  const row = { n:r.n, p:r.p, t:1, c:1, l:r.l, d:dnum(t)-dnum(r.l), v:null, s:null,
+  const row = { n:r.n, p:r.p, t:1, c:1, l:r.l || t, d:r.l ? dnum(t)-dnum(r.l) : 0, v:null, s:null,
     tn: late ? 'مزمن متأخر' : 'مزمن · ميعاده '+dueText(r.due, t),
     m: r.m.filter(x => daysLeft(x[2], t) < 0).map(x => [x[0], -daysLeft(x[2], t)]),
     o: r.m.filter(x => daysLeft(x[2], t) >= 0).map(x => x[0]) };
@@ -166,7 +166,7 @@ function rowEl(r, t){
   const b = el('button', 'row'); b.setAttribute('aria-expanded', S.open === r.p);
   const left = el('div');
   left.append(el('div', 'rn', r.n || 'بدون اسم'));
-  const rs = el('div', 'rs'); rs.append(el('span', 'ph', r.p), document.createTextNode(' · آخر صرف '+dm(r.l)));
+  const rs = el('div', 'rs'); rs.append(el('span', 'ph', r.p), document.createTextNode(r.l ? ' · آخر صرف '+dm(r.l) : ''));
   left.append(rs, el('div', 'meds', r.m.map(x => x[0]).join(' · ')));
   b.append(left, el('span', 'chip '+st, dueText(r.due, t)));
   b.onclick = () => { S.open = S.open === r.p ? null : r.p; render(); };
@@ -174,7 +174,7 @@ function rowEl(r, t){
   if(S.open === r.p){
     const more = el('div', 'more');
     const ul = el('ul', 'list');
-    r.m.forEach(([n, l, due]) => { const li = el('li'); li.append(el('span', 'dd', 'آخر صرف '+dm(l)+' · ميعاده '+dm(due)), el('span', 'en', n)); ul.append(li); });
+    r.m.forEach(([n, l, due]) => { const li = el('li'); li.append(el('span', 'dd', (l ? 'آخر صرف '+dm(l)+' · ' : '')+'ميعاده '+dm(due)), el('span', 'en', n)); ul.append(li); });
     const acts = el('div', 'acts');
     const a = el('a', 'btn call', '📞 اتصال'); a.href = 'tel:'+r.p;
     const o = el('button', 'btn primary', 'افتحه في المكالمات'); o.onclick = () => openInCalls(r);
@@ -210,8 +210,8 @@ async function fallback(){
   const j = await api({action:'callsList'}), today = cairoToday(), tn = dnum(today), seen = {}, list = [];
   (j.list || []).forEach(r => {
     if(r.t !== 1 || !r.m || !r.m.length || seen[r.p]) return; seen[r.p] = 1;
-    const m = r.m.map(([n, over]) => [n, r.l, isoOf(tn - Number(over || 0))]);
-    list.push({n:r.n, p:r.p, l:r.l, due:m.map(x => x[2]).sort()[0], k:'old', m});
+    const m = r.m.map(([n, over]) => [n, '', isoOf(tn - Number(over || 0))]).sort((a, b) => a[2] < b[2] ? -1 : 1);
+    list.push({n:r.n, p:r.p, l:'', due:m[0][2], k:'old', m});
   });
   list.sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
   return {ok:true, at:j.at || Date.now(), today, list, partial:true};

@@ -275,7 +275,7 @@ function callsChronic_() {
    نفس قواعد «مزمن متأخر» بالظبط، من غير شرط التأخير:
    أ) صنف اتشرى 3 مرات+ في آخر 120 يوم وفرق الشراء المعتاد (الوسيط) 24–36 يوم → الجاي = آخر شراء + الوسيط.
    ب) غير كده: دوا من قايمة الأدوية المزمنة اتشرى في يومين مختلفين+ → الجاي = آخر شراء دوا مزمن + 30 يوم.
-   ميعاد العميل = أقرب ميعاد من أدويته. بيرجع { ok, today, list:[{n,p,l,due,k,m:[[صنف, آخر شراء, ميعاده]]}] } */
+   ميعاد العميل = أقرب ميعاد من أدويته، وآخر صرف = آخر صرف للدوا ده. بيرجع { ok, today, list:[{n,p,l,due,k,m:[[صنف, آخر شراء, ميعاده]]}] } */
 function dayIso_(n) { return new Date(n * 86400000).toISOString().substring(0, 10); }
 function chronicDueCompute_(stored, todayN) {
   var cfg = CALLS_CFG_.chronic, per = {};
@@ -318,10 +318,8 @@ function chronicDueCompute_(stored, todayN) {
       }
     }
     if (!meds.length) return;
-    meds.sort(function (a, b) { return b[1] - a[1] || a[2] - b[2]; });   /* الأحدث شراءً الأول */
-    var due = rule === 'a' ? Math.min.apply(null, meds.map(function (m) { return m[2]; })) : meds[0][2];
-    var last = Math.max.apply(null, meds.map(function (m) { return m[1]; }));
-    out[ph] = { l: last, due: due, k: rule, m: meds.slice(0, 4) };
+    meds.sort(function (a, b) { return a[2] - b[2] || b[1] - a[1]; });   /* أقرب ميعاد الأول، وبعده الأحدث شراءً */
+    out[ph] = { l: meds[0][1], due: meds[0][2], k: rule, m: meds.slice(0, 4) };   /* l = آخر صرف للدوا اللي ميعاده الأقرب */
   });
   return out;
 }

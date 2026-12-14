@@ -27,6 +27,11 @@ assert.ok(out['1000000005'] && out['1000000005'].k === 'a');
 assert.strictEqual(out['1000000005'].due, todayN - 5, 'median gap 30 after last buy');
 assert.strictEqual(out['1000000006'].due, todayN + 2);
 assert.deepStrictEqual(out['1000000006'].m.map(m => m[0]).sort(), ['ليبتور 20', 'نورفاسك 5']);
+/* قاعدة أ بصنفين: الميعاد وآخر صرف بتوع الصنف اللي ميعاده الأقرب */
+buy(100, '1000000007', 'صنف أ'); buy(70, '1000000007', 'صنف أ'); buy(40, '1000000007', 'صنف أ');
+buy(64, '1000000007', 'صنف ب'); buy(34, '1000000007', 'صنف ب'); buy(4, '1000000007', 'صنف ب');
+const o7 = ctx.chronicDueCompute_(stored, todayN)['1000000007'];
+assert.strictEqual(o7.due, todayN - 10); assert.strictEqual(o7.l, todayN - 40); assert.strictEqual(o7.m[0][0], 'صنف أ');
 
 /* نفس الصنف مرتين في نفس اليوم ميتحسبش شرايتين */
 const s2 = {}; [90, 60, 60].forEach(n => { const d = ago(n); (s2[d] || (s2[d] = {}))['1000000009'] = (s2[d] && s2[d]['1000000009'] || []).concat(['صنف شهري']); });

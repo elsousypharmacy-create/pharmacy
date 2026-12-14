@@ -140,6 +140,7 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if(cls) e.className = cls; if(txt != null) e.textContent = txt; return e; };
 const dm = iso => { const a = String(iso).split('-'); return a[2]+'/'+a[1]; };
 const fmt = n => Number(n).toLocaleString('en-US');
+const nm = t => String(t).replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n));   /* أسماء الأصناف جاية من البرنامج فيها &#47; بدل / */
 const VIEWS = [['all','الكل'],['late','عدّى'],['soon','خلال أسبوع'],['ok','لسه بدري']];
 const S = {view:'all', q:'', open:null, data:null};
 
@@ -155,8 +156,8 @@ function openInCalls(r){
   const t = S.data.today, late = stateOf(r.due, t) === 'late';
   const row = { n:r.n, p:r.p, t:1, c:1, l:r.l || t, d:r.l ? dnum(t)-dnum(r.l) : 0, v:null, s:null,
     tn: late ? 'مزمن متأخر' : 'مزمن · ميعاده '+dueText(r.due, t),
-    m: r.m.filter(x => daysLeft(x[2], t) < 0).map(x => [x[0], -daysLeft(x[2], t)]),
-    o: r.m.filter(x => daysLeft(x[2], t) >= 0).map(x => x[0]) };
+    m: r.m.filter(x => daysLeft(x[2], t) < 0).map(x => [nm(x[0]), -daysLeft(x[2], t)]),
+    o: r.m.filter(x => daysLeft(x[2], t) >= 0).map(x => nm(x[0])) };
   try{ localStorage.setItem('chronic-open', JSON.stringify({at:Date.now(), r:row})); }catch(e){}
   location.href = 'calls.html';
 }
@@ -167,14 +168,14 @@ function rowEl(r, t){
   const left = el('div');
   left.append(el('div', 'rn', r.n || 'بدون اسم'));
   const rs = el('div', 'rs'); rs.append(el('span', 'ph', r.p), document.createTextNode(r.l ? ' · آخر صرف '+dm(r.l) : ''));
-  left.append(rs, el('div', 'meds', r.m.map(x => x[0]).join(' · ')));
+  left.append(rs, el('div', 'meds', r.m.map(x => nm(x[0])).join(' · ')));
   b.append(left, el('span', 'chip '+st, dueText(r.due, t)));
   b.onclick = () => { S.open = S.open === r.p ? null : r.p; render(); };
   it.append(b);
   if(S.open === r.p){
     const more = el('div', 'more');
     const ul = el('ul', 'list');
-    r.m.forEach(([n, l, due]) => { const li = el('li'); li.append(el('span', 'dd', (l ? 'آخر صرف '+dm(l)+' · ' : '')+'ميعاده '+dm(due)), el('span', 'en', n)); ul.append(li); });
+    r.m.forEach(([n, l, due]) => { const li = el('li'); li.append(el('span', 'dd', (l ? 'آخر صرف '+dm(l)+' · ' : '')+'ميعاده '+dm(due)), el('span', 'en', nm(n))); ul.append(li); });
     const acts = el('div', 'acts');
     const a = el('a', 'btn call', '📞 اتصال'); a.href = 'tel:'+r.p;
     const o = el('button', 'btn primary', 'افتحه في المكالمات'); o.onclick = () => openInCalls(r);

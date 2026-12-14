@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" type="image/png" href="icon-192.png?v=2">
+<title>مواعيد المزمن · صيدلية السوسي</title>
+
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="مواعيد المزمن">
+<link rel="apple-touch-icon" href="icon-192.png?v=2">
+<link rel="preconnect" href="https://wispy-cloud-00a7.elsousypharmacy.workers.dev" crossorigin>
+<link rel="preload" href="fonts/cairo.woff" as="font" type="font/woff" crossorigin>
+<style>@font-face{font-family:'Cairo';src:url(fonts/cairo.woff) format('woff');font-weight:400 800;font-style:normal;font-display:swap}</style>
+<style>
+[hidden]{display:none!important}
+:root{
+  --bg:#F2F2F7; --card:#FFFFFF; --soft:rgba(118,118,128,.12); --line:rgba(60,60,67,.18);
+  --ink:#000000; --muted:rgba(60,60,67,.6);
+  --accent:#007AFF; --accent-ink:#FFFFFF;
+  --ok:#248A3D; --ok-fill:#34C759; --warn:#C93400; --bad:#D70015; --later:#5856D6;
+  --ok-bg:rgba(52,199,89,.14); --warn-bg:rgba(255,149,0,.16); --bad-bg:rgba(255,59,48,.12); --later-bg:rgba(88,86,214,.13); --accent-bg:rgba(0,122,255,.12);
+  --mark:#FFE58A; --mark-ink:#3B2F00;
+  --material:rgba(249,249,249,.88);
+  --font:'Cairo',-apple-system,BlinkMacSystemFont,'SF Arabic','Geeza Pro','Segoe UI',system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#000000; --card:#1C1C1E; --soft:rgba(118,118,128,.24); --line:rgba(84,84,88,.6);
+    --ink:#FFFFFF; --muted:rgba(235,235,245,.6);
+    --accent:#0A84FF; --ok:#30D158; --ok-fill:#30D158; --warn:#FF9F0A; --bad:#FF453A; --later:#5E5CE6;
+    --ok-bg:rgba(48,209,88,.18); --warn-bg:rgba(255,159,10,.18); --bad-bg:rgba(255,69,58,.18); --later-bg:rgba(94,92,230,.22); --accent-bg:rgba(10,132,255,.2);
+    --mark:#6B5A12; --mark-ink:#FFF3C4;
+    --material:rgba(28,28,30,.86);
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html{direction:rtl;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:17px;line-height:1.35;
+  -webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;
+  padding:calc(6px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px))}
+button,input{font:inherit;color:inherit}
+button{touch-action:manipulation}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+:root{--due:#8A6A00;--due-bg:rgba(255,204,0,.26);--due-bar:#FFCC00;--bad-bar:#FF3B30}
+@media (prefers-color-scheme: dark){:root{--due:#FFD60A;--due-bg:rgba(255,214,10,.2);--due-bar:#FFD60A;--bad-bar:#FF453A}}
+.wrap{max-width:600px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px}
+.hdr .brand{display:flex;align-items:center;gap:10px;min-width:0}
+.hdr .mark{width:34px;height:34px;border-radius:8px;flex:0 0 auto;overflow:hidden;background:#fff}
+.hdr .mark img{display:block;width:100%;height:100%}
+.hdr h1{margin:0;font-size:28px;line-height:34px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sync{font-size:13px;font-weight:600;white-space:nowrap;border-radius:99px;padding:4px 10px;background:var(--soft);color:var(--muted)}
+.sync.ok{background:var(--ok-bg);color:var(--ok)}
+.toprow{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px;color:var(--muted)}
+.lnk{background:none;border:0;cursor:pointer;color:var(--accent);font-size:15px;padding:10px 4px;min-height:44px;text-decoration:none;display:inline-flex;align-items:center}
+.notice{background:var(--warn-bg);color:var(--warn);border-radius:12px;padding:10px 14px;font-size:15px}
+.sum{display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-radius:12px;overflow:hidden}
+.sum div{display:flex;flex-direction:column;align-items:center;padding:10px 4px;gap:2px}
+.sum div+div{border-inline-start:.5px solid var(--line)}
+.sum b{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.sum small{font-size:13px;color:var(--muted)}
+.sum .late b{color:var(--bad)} .sum .soon b{color:var(--due)}
+.views{display:flex;background:var(--soft);border-radius:9px;padding:2px}
+.vbtn{flex:1 1 0;min-width:0;border:0;background:transparent;border-radius:7px;padding:4px 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:44px;line-height:1.15}
+.vbtn span{font-weight:600;font-size:13px;white-space:nowrap}
+.vbtn small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.vbtn.sel{background:var(--card);box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04)}
+@media (prefers-color-scheme: dark){.vbtn.sel{background:#636366}.vbtn.sel small{color:rgba(255,255,255,.8)}}
+.search{width:100%;border:0;background:var(--soft);color:var(--ink);border-radius:10px;padding:9px 12px;font-size:17px;min-height:38px}
+.rows{background:var(--card);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.it{position:relative;border-inline-start:5px solid transparent}
+.it.late{border-inline-start-color:var(--bad-bar);background:var(--bad-bg)}
+.it.soon{border-inline-start-color:var(--due-bar);background:var(--due-bg)}
+.it+.it{border-top:.5px solid var(--line)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;background:transparent;border:0;padding:10px 12px;cursor:pointer;text-align:start;width:100%;min-height:60px}
+.row>div:first-child{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.rn{font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.rs{color:var(--muted);font-size:13px}
+.ph{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+.meds{direction:ltr;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;color:var(--muted)}
+.chip{flex:0 0 auto;font-size:13px;font-weight:700;padding:4px 10px;border-radius:99px;background:var(--soft);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.chip.late{background:var(--bad);color:#fff} .chip.soon{background:var(--due-bar);color:#3B2F00}
+.more{padding:0 12px 12px;display:flex;flex-direction:column;gap:10px}
+.list{list-style:none;margin:0;padding:0;background:var(--card);border-radius:10px;overflow:hidden}
+.list li{display:flex;justify-content:space-between;gap:8px;align-items:baseline;padding:8px 12px;font-size:13px}
+.list li+li{border-top:.5px solid var(--line)}
+.list .en{direction:ltr;unicode-bidi:isolate;font-weight:600;font-size:15px;text-align:left;overflow-wrap:anywhere;min-width:0}
+.list .dd{color:var(--muted);white-space:nowrap}
+.acts{display:flex;gap:8px}
+.btn{flex:1;border:0;background:var(--soft);color:var(--accent);border-radius:99px;padding:0 16px;cursor:pointer;font-weight:600;font-size:15px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px}
+.btn.call{background:var(--ok-fill);color:#fff}
+.btn.primary{background:var(--accent);color:#fff}
+.row:active,.btn:active,.vbtn:active{opacity:.6}
+.empty{padding:40px 16px;text-align:center;color:var(--muted);font-size:15px;line-height:1.6;background:var(--card);border-radius:12px}
+.foot{color:var(--muted);font-size:13px;text-align:center;line-height:1.6}
+@media (max-width:370px){.hdr h1{font-size:24px}.vbtn span{font-size:12px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <header class="brand"><div class="mark"><img alt="صيدلية السوسي" src="icon-192.png?v=2" width="34" height="34"></div><h1>مواعيد المزمن</h1></header>
+    <span id="sync" class="sync">بيحمّل…</span>
+  </div>
+  <div class="toprow"><a class="lnk" href="calls.html">→ صفحة المكالمات</a><span id="upd"></span></div>
+  <div id="notice" class="notice" hidden></div>
+  <section class="sum" aria-label="ملخص">
+    <div class="late"><b id="nLate">–</b><small>ميعادهم عدّى</small></div>
+    <div class="soon"><b id="nSoon">–</b><small>خلال أسبوع</small></div>
+    <div><b id="nOk">–</b><small>لسه بدري</small></div>
+  </section>
+  <nav class="views" id="views" aria-label="الحالة"></nav>
+  <input id="q" class="search" type="search" placeholder="دوّر بالاسم أو الرقم" autocomplete="off">
+  <main id="main"></main>
+  <p class="foot">الميعاد محسوب من فواتير آخر 4 شهور: من آخر مرة صرف فيها الدوا + المدة اللي بيصرف فيها عادةً (شهر غالبًا).<br>العميل بيختفي من «عدّى» أول ما يصرف.</p>
+</div>
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbyETI5UTPwpMFOu-aWoKKHqyppa7ctTVJjckmbTxegDq7E3R3p6aEBzqt275HNL8SBfWg/exec';
+const FAST = 'https://wispy-cloud-00a7.elsousypharmacy.workers.dev/';
+async function api(params){
+  const qs = '?'+new URLSearchParams({...params, _ts:Date.now()});
+  let j = null;
+  try{ const r = await fetch(FAST+qs, {cache:'no-store'}); if(r.ok) j = await r.json(); if(j && j.proxyError) j = null; }catch(e){ j = null; }
+  if(!j){ const r = await fetch(API+qs); j = await r.json(); }
+  if(!j.ok) throw new Error(j.error||'x'); return j;
+}
+/*STATE*/
+function dnum(iso){ const a = String(iso).split('-'); return Math.round(Date.UTC(+a[0], +a[1]-1, +a[2]) / 86400000); }
+function daysLeft(due, today){ return dnum(due) - dnum(today); }
+function stateOf(due, today){ const d = daysLeft(due, today); return d < 0 ? 'late' : d <= 7 ? 'soon' : 'ok'; }
+/*/STATE*/
+const $ = id => document.getElementById(id);
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if(cls) e.className = cls; if(txt != null) e.textContent = txt; return e; };
+const dm = iso => { const a = String(iso).split('-'); return a[2]+'/'+a[1]; };
+const fmt = n => Number(n).toLocaleString('en-US');
+const VIEWS = [['all','الكل'],['late','عدّى'],['soon','خلال أسبوع'],['ok','لسه بدري']];
+const S = {view:'all', q:'', open:null, data:null};
+
+function dueText(due, today){
+  const d = daysLeft(due, today);
+  if(d < 0) return 'متأخر '+(-d)+' يوم';
+  if(d === 0) return 'النهارده';
+  if(d === 1) return 'بكرة';
+  if(d <= 7) return 'بعد '+d+' أيام';
+  return dm(due);
+}
+function openInCalls(r){
+  const t = S.data.today, late = stateOf(r.due, t) === 'late';
+  const row = { n:r.n, p:r.p, t:1, c:1, l:r.l, d:dnum(t)-dnum(r.l), v:null, s:null,
+    tn: late ? 'مزمن متأخر' : 'مزمن · ميعاده '+dueText(r.due, t),
+    m: r.m.filter(x => daysLeft(x[2], t) < 0).map(x => [x[0], -daysLeft(x[2], t)]),
+    o: r.m.filter(x => daysLeft(x[2], t) >= 0).map(x => x[0]) };
+  try{ localStorage.setItem('chronic-open', JSON.stringify({at:Date.now(), r:row})); }catch(e){}
+  location.href = 'calls.html';
+}
+function rowEl(r, t){
+  const st = stateOf(r.due, t);
+  const it = el('div', 'it '+st);
+  const b = el('button', 'row'); b.setAttribute('aria-expanded', S.open === r.p);
+  const left = el('div');
+  left.append(el('div', 'rn', r.n || 'بدون اسم'));
+  const rs = el('div', 'rs'); rs.append(el('span', 'ph', r.p), document.createTextNode(' · آخر صرف '+dm(r.l)));
+  left.append(rs, el('div', 'meds', r.m.map(x => x[0]).join(' · ')));
+  b.append(left, el('span', 'chip '+st, dueText(r.due, t)));
+  b.onclick = () => { S.open = S.open === r.p ? null : r.p; render(); };
+  it.append(b);
+  if(S.open === r.p){
+    const more = el('div', 'more');
+    const ul = el('ul', 'list');
+    r.m.forEach(([n, l, due]) => { const li = el('li'); li.append(el('span', 'dd', 'آخر صرف '+dm(l)+' · ميعاده '+dm(due)), el('span', 'en', n)); ul.append(li); });
+    const acts = el('div', 'acts');
+    const a = el('a', 'btn call', '📞 اتصال'); a.href = 'tel:'+r.p;
+    const o = el('button', 'btn primary', 'افتحه في المكالمات'); o.onclick = () => openInCalls(r);
+    acts.append(a, o); more.append(ul, acts); it.append(more);
+  }
+  return it;
+}
+function render(){
+  const D = S.data; if(!D) return;
+  const t = D.today, c = {all:0, late:0, soon:0, ok:0};
+  D.list.forEach(r => { c.all++; c[stateOf(r.due, t)]++; });
+  $('nLate').textContent = fmt(c.late); $('nSoon').textContent = fmt(c.soon); $('nOk').textContent = fmt(c.ok);
+  const box = $('views'); box.textContent = '';
+  VIEWS.forEach(([k, n]) => {
+    const b = el('button', 'vbtn'+(S.view === k ? ' sel' : '')); b.setAttribute('aria-pressed', S.view === k);
+    b.append(el('span', null, n), el('small', null, fmt(c[k])));
+    b.onclick = () => { S.view = k; render(); }; box.append(b);
+  });
+  const q = S.q.trim(), qd = q.replace(/\D/g, '');
+  const rows = D.list.filter(r => (S.view === 'all' || stateOf(r.due, t) === S.view)
+    && (!q || (r.n || '').includes(q) || (qd.length >= 3 && r.p.includes(qd))));
+  const main = $('main'); main.textContent = '';
+  if(!rows.length){ main.append(el('div', 'empty', q ? 'مفيش عميل بالاسم أو الرقم ده هنا.' : 'مفيش عملاء في القايمة دي.')); return; }
+  const list = el('div', 'rows');
+  rows.forEach(r => list.append(rowEl(r, t)));
+  main.append(list);
+}
+function showNotice(t){ $('notice').textContent = t; $('notice').hidden = !t; }
+/* لو السيرفر لسه ماتحدّثش: نعرض «مزمن متأخر» من قايمة المكالمات (المتأخرين بس) */
+const cairoToday = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Africa/Cairo'}).format(new Date());
+const isoOf = n => new Date(n * 86400000).toISOString().slice(0, 10);
+async function fallback(){
+  const j = await api({action:'callsList'}), today = cairoToday(), tn = dnum(today), seen = {}, list = [];
+  (j.list || []).forEach(r => {
+    if(r.t !== 1 || !r.m || !r.m.length || seen[r.p]) return; seen[r.p] = 1;
+    const m = r.m.map(([n, over]) => [n, r.l, isoOf(tn - Number(over || 0))]);
+    list.push({n:r.n, p:r.p, l:r.l, due:m.map(x => x[2]).sort()[0], k:'old', m});
+  });
+  list.sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
+  return {ok:true, at:j.at || Date.now(), today, list, partial:true};
+}
+async function load(){
+  try{
+    let j;
+    try{ j = await api({action:'chronicDue'}); }catch(e){ j = await fallback(); }
+    S.data = j; showNotice(j.partial ? 'معروض دلوقتي اللي ميعادهم عدّى بس. المواعيد الجاية هتظهر بعد تحديث السيرفر.' : '');
+    const s = $('sync'); s.className = 'sync ok'; s.textContent = '✓ '+fmt(j.list.length)+' عميل';
+    $('upd').textContent = 'اتحدّث '+new Date(j.at || Date.now()).toLocaleTimeString('ar-EG-u-nu-latn', {hour:'numeric', minute:'2-digit'});
+    render();
+  }catch(e){
+    $('sync').className = 'sync'; $('sync').textContent = 'مفيش اتصال';
+    showNotice(S.data ? 'مقدرتش أحدّث القايمة دلوقتي. المعروض آخر نسخة.' : 'القايمة مش متاحة دلوقتي. جرّب تاني بعد شوية.');
+  }
+}
+$('q').addEventListener('input', e => { S.q = e.target.value; render(); });
+load();
+setInterval(() => { if(!document.hidden) load(); }, 5 * 60000);
+document.addEventListener('visibilitychange', () => { if(!document.hidden && S.data && Date.now() - (S.data.at || 0) > 5 * 60000) load(); });
+</script>
+</body>
+</html>

@@ -196,7 +196,7 @@ textarea::placeholder{color:var(--muted)}
     <header class="brand"><div class="mark"><img alt="صيدلية السوسي" src="icon-192.png?v=2" width="34" height="34"></div><h1>متابعة العملاء</h1></header>
     <span id="sync" class="sync">…</span>
   </div>
-  <div class="staffrow"><span>باسم: <b id="staffnow">—</b> <button class="lnk" onclick="askStaff()">غيّر</button></span></div>
+  <div class="staffrow"><span>باسم: <b id="staffnow">—</b> <button class="lnk" onclick="askStaff()">غيّر</button></span><a class="lnk" href="chronic.html" style="text-decoration:none">💊 مواعيد المزمن</a></div>
   <div class="filters"><select id="tier" aria-label="الشريحة"></select><select id="period" aria-label="مدة الغياب"></select></div>
   <div id="staffbox" class="staffbox" hidden><label for="staffin">اسمك (عشان النتايج تتسجل باسمك)</label><div style="display:flex;gap:8px"><input id="staffin" placeholder="اسم الموظفة" maxlength="40"><button class="btn primary" onclick="saveStaff()">حفظ</button></div></div>
   <div id="notice" class="notice" hidden></div>
@@ -359,6 +359,7 @@ async function pullList(){
     if(!prev || Number(r.t||9)<Number(prev.t||9) || (Number(r.t||9)===Number(prev.t||9) && String(r.l||'')>String(prev.l||''))) unique.set(phone,r);
   }
   const list = [...unique.values()];
+  if(EXTRA && !list.some(r => l10(r.p) === l10(EXTRA.p))) list.push(EXTRA);
   await hashAll(list);
   DATA = list; listOk = true;
 }
@@ -480,7 +481,7 @@ function card(r){
   top.append(el('h2','name',r.n || 'بدون اسم'));
   const tags = el('div','chips');
   if(r.vip) tags.append(el('span','badge vip','VIP'));
-  tags.append(el('span','badge t'+r.t, TIERS[r.t] ? TIERS[r.t].n : ''));
+  tags.append(el('span','badge t'+r.t, r.tn || (TIERS[r.t] ? TIERS[r.t].n : '')));
   top.append(tags); c.append(top);
 
   const who = holder(r.p);
@@ -507,7 +508,7 @@ function card(r){
 
   const st = el('div','stats');
   const mk = (l,val) => { const s=el('div','stat'); s.append(el('small',null,l), el('b',null,val)); return s; };
-  st.append(mk(r.t===3 ? 'اتسجل' : 'آخر زيارة', dmy(r.l).slice(0,5)), mk('بقاله', r.d+' يوم'), mk('زيارات', String(r.v)), mk('اشترى', fmt(r.s)+' ج'));
+  st.append(mk(r.t===3 ? 'اتسجل' : 'آخر زيارة', dmy(r.l).slice(0,5)), mk('بقاله', r.d+' يوم'), mk('زيارات', r.v==null ? '—' : String(r.v)), mk('اشترى', r.s==null ? '—' : fmt(r.s)+' ج'));
   c.append(st);
 
   if(r.t===3 && (r.g || r.x)){
@@ -684,12 +685,26 @@ document.addEventListener('click', e => {
 });
 
 /* ---------- boot ---------- */
+/* عميل جاي من صفحة «مواعيد المزمن»: بيتفتح على طول، ولو مش في القايمة بيتضاف للجهاز ده بس */
+let EXTRA = null;
+function takeOpen(){
+  try{
+    const o = JSON.parse(localStorage.getItem('chronic-open') || 'null'); localStorage.removeItem('chronic-open');
+    if(!o || !o.r || Date.now() - o.at > 10*60000 || l10(o.r.p).length !== 10) return null;
+    return o.r;
+  }catch(e){ return null; }
+}
 function start(){
   S.calls = lsGet();
+  const want = takeOpen();
   $('staffnow').textContent = staffName() || '—'; if(!staffName()) askStaff();
   (async () => {
+    if(want){
+      const have = DATA.find(r => l10(r.p) === l10(want.p));
+      EXTRA = want; if(have) want.p = have.p; else DATA.push(want);
+    }
     await hashAll(DATA);
-    render();
+    if(want) openCustomer(want.p); else render();
     await pull(true);
     await flushQueue();
     let n = 0;

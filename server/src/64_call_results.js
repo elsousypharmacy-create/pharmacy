@@ -271,6 +271,96 @@ function callsChronic_() {
   } catch (e) { return {}; }
 }
 
+/* ═══ مواعيد المزمن (chronic.html): كل عملاء الدوا المزمن وميعاد صرفهم الجاي، مش المتأخرين بس ═══
+   نفس قواعد «مزمن متأخر» بالظبط، من غير شرط التأخير:
+   أ) صنف اتشرى 3 مرات+ في آخر 120 يوم وفرق الشراء المعتاد (الوسيط) 24–36 يوم → الجاي = آخر شراء + الوسيط.
+   ب) غير كده: دوا من قايمة الأدوية المزمنة اتشرى في يومين مختلفين+ → الجاي = آخر شراء دوا مزمن + 30 يوم.
+   ميعاد العميل = أقرب ميعاد من أدويته. بيرجع { ok, today, list:[{n,p,l,due,k,m:[[صنف, آخر شراء, ميعاده]]}] } */
+function dayIso_(n) { return new Date(n * 86400000).toISOString().substring(0, 10); }
+function chronicDueCompute_(stored, todayN) {
+  var cfg = CALLS_CFG_.chronic, per = {};
+  Object.keys(stored).forEach(function (d) {
+    var map = stored[d]; if (!map) return;
+    var n = dayNum_(d);
+    Object.keys(map).forEach(function (ph) {
+      var pm = per[ph] || (per[ph] = {});
+      (map[ph] || []).forEach(function (it) { var a = pm[it] || (pm[it] = []); if (a.indexOf(n) === -1) a.push(n); });
+    });
+  });
+  var out = {};
+  Object.keys(per).forEach(function (ph) {
+    var meds = [];
+    Object.keys(per[ph]).forEach(function (it) {
+      var ds = per[ph][it].sort(function (a, b) { return a - b; });
+      if (ds.length < cfg.minBuys) return;
+      var gaps = [];
+      for (var i = 1; i < ds.length; i++) gaps.push(ds[i] - ds[i - 1]);
+      var sg = gaps.slice().sort(function (a, b) { return a - b; }), med = sg[Math.floor(sg.length / 2)];
+      var good = gaps.filter(function (g) { return g >= 20 && g <= 40; }).length;
+      if (med < cfg.gapMin || med > cfg.gapMax || good < Math.max(2, Math.ceil(gaps.length * 0.6))) return;
+      var last = ds[ds.length - 1];
+      if (todayN - last > cfg.maxSince) return;
+      meds.push([it, last, last + med]);
+    });
+    var rule = 'a';
+    if (!meds.length) {
+      rule = 'b';
+      var cDays = {}, cLast = {};
+      Object.keys(per[ph]).forEach(function (it) {
+        if (!isChronicMed_(it)) return;
+        per[ph][it].forEach(function (n) { cDays[n] = 1; if (!cLast[it] || n > cLast[it]) cLast[it] = n; });
+      });
+      if (Object.keys(cDays).length >= 2) {
+        var lastC = Math.max.apply(null, Object.keys(cDays).map(Number));
+        if (todayN - lastC <= cfg.maxSince) {
+          Object.keys(cLast).forEach(function (it) { meds.push([it, cLast[it], lastC + CHRONIC_MED_CYCLE_]); });
+        }
+      }
+    }
+    if (!meds.length) return;
+    meds.sort(function (a, b) { return b[1] - a[1] || a[2] - b[2]; });   /* الأحدث شراءً الأول */
+    var due = rule === 'a' ? Math.min.apply(null, meds.map(function (m) { return m[2]; })) : meds[0][2];
+    var last = Math.max.apply(null, meds.map(function (m) { return m[1]; }));
+    out[ph] = { l: last, due: due, k: rule, m: meds.slice(0, 4) };
+  });
+  return out;
+}
+function chronicDue_() {
+  var hit = fxCacheGet_('fx_chrdue'); if (hit) return hit;
+  var stored = {};
+  try {
+    var sh = SpreadsheetApp.openById(STAFF_SHEET_ID).getSheetByName(ITEMS_SHEET);
+    if (!sh || sh.getLastRow() < 2) return { ok: false, error: 'بيانات الأصناف لسه بتتجمع' };
+    var from = cairoDay_(CALLS_CFG_.chronic.windowDays);
+    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
+      var d = String(r[0]).substring(0, 10);
+      if (d < from || stored[d]) return;
+      try { stored[d] = JSON.parse(r[1] || '{}'); } catch (e) {}
+    });
+  } catch (e) { return { ok: false, error: 'تعذر قراءة الأصناف' }; }
+  var todayIso = cairoDay_(0), todayN = dayNum_(todayIso);
+  /* النهارده لسه مش في الشيت: نضيف مبيعات النهارده عشان اللي صرف النهارده يتحدّث على طول */
+  try { if (!stored[todayIso]) stored[todayIso] = itemsDay_(DriveApp.getFolderById(SALES_FOLDER), todayIso); } catch (e) {}
+  var names = {}, blocked = {};
+  try {
+    getCustomers().forEach(function (c) {
+      var k = last10_(c.phone); names[k] = c.name || '';
+      if (c.is_blocked) blocked[k] = 1;
+    });
+  } catch (e) {}
+  var res = chronicDueCompute_(stored, todayN), list = [];
+  Object.keys(res).forEach(function (k) {
+    if (k.length !== 10 || blocked[k]) return;
+    var r = res[k];
+    list.push({ n: names[k] || '', p: '0' + k, l: dayIso_(r.l), due: dayIso_(r.due), k: r.k,
+                m: r.m.map(function (m) { return [m[0], dayIso_(m[1]), dayIso_(m[2])]; }) });
+  });
+  list.sort(function (a, b) { return a.due < b.due ? -1 : a.due > b.due ? 1 : 0; });
+  var out = { ok: true, at: Date.now(), today: todayIso, days: Object.keys(stored).length, list: list };
+  fxCachePut_('fx_chrdue', out, 900);
+  return out;
+}
+
 /* القايمة كلها (متخزنة 5 دقايق) */
 function callsList_() {
   var hit = fxCacheGet_('fx_calllist'); if (hit) return hit;

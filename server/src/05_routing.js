@@ -43,6 +43,7 @@ function doGet(e) {
   if (action === 'getDailyRaw') return jsonResponseStaff(getDailyRaw(e.parameter));
   if (action === 'callsList') return jsonResponseStaff(callsList_());
   if (action === 'callsGet') return jsonResponseStaff(callsGet_());
+  if (action === 'chronicDue') return jsonResponseStaff(chronicDue_());
   if (action === 'callsSet') return jsonResponseStaff(callsSet_(e.parameter));
   if (action === 'callsHold') return jsonResponseStaff(callsHold_(e.parameter));
   if (action === 'getBotSettings') return jsonResponseStaff(getBotSettings());

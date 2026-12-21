@@ -204,6 +204,7 @@ kbd{font-family:inherit;font-size:11px;background:rgba(255,255,255,.25);border-r
 
 <iframe id="pf" style="position:fixed;width:0;height:0;border:0;left:-9999px" title="print"></iframe>
 
+<script src="pin-box.js?v=1"></script>
 <script>
 var SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyETI5UTPwpMFOu-aWoKKHqyppa7ctTVJjckmbTxegDq7E3R3p6aEBzqt275HNL8SBfWg/exec';
 var PHONE = '01143404023';
@@ -225,11 +226,16 @@ var PAPERS = [['single','ملصق واحد','كل ستيكر عليه ملصق �
 
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function api(action, params){
-  if (action === 'aiDose'){
-    var pin = ls('adminPin');
-    if (!pin){ pin = (prompt('الرقم السري (مرة واحدة على الجهاز ده)') || '').trim(); if (pin) ls('adminPin', pin); }
-    params = Object.assign({}, params, { pin: pin || '' });
+  if (action === 'aiDose' && !ls('adminPin')){
+    return pinBox({ title: '🔒 الرقم السري', msg: 'مرة واحدة على الجهاز ده' }).then(function(p){
+      if (p) ls('adminPin', p);
+      return api_(action, Object.assign({}, params, { pin: p || '' }));
+    });
   }
+  if (action === 'aiDose') params = Object.assign({}, params, { pin: ls('adminPin') || '' });
+  return api_(action, params);
+}
+function api_(action, params){
   var u = SCRIPT_URL + '?action=' + action;
   for (var k in (params || {})) u += '&' + k + '=' + encodeURIComponent(params[k]);
   return fetch(u + '&_ts=' + Date.now(), { cache: 'no-store' }).then(function(r){ return r.json(); });

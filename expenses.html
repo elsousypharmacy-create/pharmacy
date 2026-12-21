@@ -97,6 +97,7 @@ header small{color:var(--ink-2);font-size:12px}
 </div>
 <div class="toast" id="toast"></div>
 
+<script src="pin-box.js?v=1"></script>
 <script>
 var SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyETI5UTPwpMFOu-aWoKKHqyppa7ctTVJjckmbTxegDq7E3R3p6aEBzqt275HNL8SBfWg/exec';
 var RANGES = [['today', 'اليوم'], ['yesterday', 'أمس'], ['week', 'آخر أسبوع'], ['month', 'الشهر ده'], ['lastMonth', 'الشهر اللي فات']];
@@ -119,7 +120,14 @@ function api(action, params){
   params = params || {}; if (pin()) params.pin = pin();
   for (var k in params) url += '&' + k + '=' + encodeURIComponent(params[k]);
   return fetch(url + '&_ts=' + Date.now(), { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
-    if (d && d.lockError){ var p = (prompt('🔒 اكتب الرقم السري') || '').trim(); if (p){ ls('adminPin', p); return api(action, params); } }
+    if (d && d.lockError){
+      var sent = params.pin || '';
+      if (sent && ls('adminPin') === sent) try { localStorage.removeItem('adminPin'); } catch (e) {}
+      return pinBox({ title: '🔒 اكتب الرقم السري', err: sent ? 'الرقم السري غلط — جرّب تاني' : '' }).then(function(p){
+        if (!p) return d;
+        ls('adminPin', p); return api(action, params);
+      });
+    }
     return d;
   });
 }

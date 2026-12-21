@@ -2643,6 +2643,7 @@ function pgHome(){
       if(res[1] && res[1]._salesSummary && res[1]._salesSummary.ok && res[1]._salesSummary.source==='pos-invoices-v1') cacheSet('home', {}, { b: res[0], kpi: res[1] });
       markSync();
       drawHome(res[0], res[1], false);
+      if(oldAge>120){var sy2=document.getElementById('sync');if(sy2)sy2.textContent='أرقام من '+Math.round(oldAge/60)+' دقيقة';}
       /* الرقم كان قديم شوية والسيرفر السريع بيجيب الجديد دلوقتي: نسأل تاني بعد ثواني */
       if (again && ((res[0] && res[0]._stale) || (res[1] && res[1]._stale))) setTimeout(function(){ if(CUR==='sales' && TAB===0 && !document.hidden) loadHome(false).catch(logErr); }, 5000);
     });

@@ -1,7 +1,7 @@
 # إعدادات نشر Worker صيدلية السوسي — مطابقة للي شغال على Cloudflare (من غير أي أسرار)
 name = "wispy-cloud-00a7"
 main = "worker.js"
-compatibility_date = "2026-10-01"
+compatibility_date = "2026-10-17"
 workers_dev = true
 keep_vars = true
 
@@ -9,3 +9,7 @@ keep_vars = true
 binding = "DB"
 database_name = "elsousy-fast"
 database_id = "db67aaa5-0bc8-4c05-8161-8fe6bf894c00"
+
+# ⚡ تغذية الرئيسية: سحبة من Google كل دقيقة (الـ Worker نفسه بيقرر يسحب ولا لأ). المفتاح FEED_TOKEN سر في Cloudflare بس.
+[triggers]
+crons = ["* * * * *"]

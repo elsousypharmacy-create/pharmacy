@@ -82,6 +82,92 @@ async function refresh(env, k, qs, now) {
   try { const t = await gas(qs); if (goodBody(t)) await put(env, k, t); } catch (e) { if (m) m.ref = 0; }
 }
 
+/* ⚡ تغذية الرئيسية (FEED): الـ Worker بيسحب أرقام الرئيسية من Google بنفسه في الخلفية (cron كل دقيقة)
+   بمفتاح FEED_TOKEN (سر في Cloudflare بس، مش في الكود)، ويحفظها في D1 — فالداشبورد بيفتح في ثانية.
+   - كل دقيقة لو حد فتح الرئيسية في آخر 20 دقيقة، وكل 10 دقايق غير كده.
+   - Google بيبعت مع الأرقام بصمة HMAC للرقم السري (بالمفتاح ده)، مش الرقم نفسه: الـ Worker بيحسب
+     بصمة الرقم اللي جاي في الطلب ويقارن، فالقفل لسه بالرقم السري وعلى السيرفر، من غير ما نسأل Google كل مرة.
+   - البصمة بتتصدّق لو السحبة أحدث من 15 دقيقة بس؛ لو الرقم اتغيّر في Google، السحبة الجاية بتجيب البصمة الجديدة.
+   - لو التغذية مش موجودة/قديمة/البصمة مش مطابقة: الطريق القديم زي ما هو (Google بيقرر). */
+const FEED_ACTIONS = { getHomeBundle: '', getStaffKPI: 'today', getMonthTotalsRaw: 'today' };
+const FEED_AUTH_MS = 15 * 60000, FEED_FRESH_MS = 150000, FEED_ACTIVE_MS = 20 * 60000, FEED_IDLE_MS = 10 * 60000;
+let FEED = null, FEED_SEEN_W = 0, FEED_REG_AT = 0;
+async function hmacHex(key, msg) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const b = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function sameStr(a, b) {
+  a = String(a || ''); b = String(b || '');
+  if (!a || a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+async function feedLoad(env) {
+  if (FEED && Date.now() - FEED.loaded < 20000) return FEED;
+  if (!env.DB) return FEED;
+  try {
+    const r = await env.DB.prepare("SELECT body, at FROM c WHERE k = 'feed:v1'").first();
+    if (r) { const j = JSON.parse(r.body); FEED = { at: r.at, pinMac: j.pinMac || '', data: j.data || {}, loaded: Date.now() }; }
+  } catch (e) {}
+  return FEED;
+}
+/* الرقم السري صح حسب بصمة آخر سحبة؟ true / false / null (مفيش سحبة حديثة: نسأل Google) */
+async function feedPinOk(env, pin) {
+  if (!env.FEED_TOKEN || !pin) return null;
+  const f = await feedLoad(env);
+  if (!f || !f.pinMac || Date.now() - f.at > FEED_AUTH_MS) return null;
+  return sameStr(await hmacHex(env.FEED_TOKEN, pin), f.pinMac);
+}
+function feedMarkSeen(env, ctx) {
+  const now = Date.now();
+  if (!env.DB || now - FEED_SEEN_W < 60000) return;
+  FEED_SEEN_W = now;
+  ctx.waitUntil(env.DB.prepare("INSERT INTO c (k, body, at, ref) VALUES ('feed:seen', '', ?, 0) ON CONFLICT(k) DO UPDATE SET at = excluded.at").bind(now).run().catch(() => {}));
+}
+async function feedRead(u, env, ctx, action) {
+  if (FEED_ACTIONS[action] === undefined || !env.FEED_TOKEN) return null;
+  for (const k of u.searchParams.keys()) if (k !== 'action' && k !== 'pin' && k !== '_ts' && k !== 'range') return null;
+  if ((u.searchParams.get('range') || '') !== FEED_ACTIONS[action]) return null;
+  feedMarkSeen(env, ctx);
+  if (await feedPinOk(env, u.searchParams.get('pin') || '') !== true) return null;
+  const body = FEED.data[action];
+  if (!body) return null;
+  const age = Date.now() - FEED.at;
+  return out(age > FEED_FRESH_MS && body.charAt(0) === '{' ? '{"_stale":1,"_age":' + Math.round(age / 1000) + ',' + body.slice(1) : body, { 'x-cache': 'feed' });
+}
+/* السحبة نفسها (cron) */
+async function feedPull(env, force) {
+  if (!env.FEED_TOKEN || !env.DB) return { skipped: 'no token/db' };
+  const now = Date.now();
+  let feedAt = 0, seenAt = 0;
+  try {
+    const rs = await env.DB.prepare("SELECT k, at FROM c WHERE k IN ('feed:v1', 'feed:seen')").all();
+    (rs.results || []).forEach(r => { if (r.k === 'feed:v1') feedAt = r.at; else seenAt = r.at; });
+  } catch (e) {}
+  const every = now - seenAt < FEED_ACTIVE_MS ? 45000 : FEED_IDLE_MS;
+  if (!force && now - feedAt < every) return { skipped: 'fresh' };
+  const r = await fetch(GAS_URL, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'workerFeed', token: env.FEED_TOKEN }), redirect: 'follow' });
+  let j; try { j = JSON.parse(await r.text()); } catch (e) { return { error: 'bad answer' }; }
+  if (!j || !j.ok) return { error: (j && j.error) || 'failed' };
+  const data = {};
+  for (const a in FEED_ACTIONS) { const t = JSON.stringify(j.data && j.data[a]); if (goodBody(t)) data[a] = t; }
+  const body = JSON.stringify({ pinMac: j.pinMac || '', data });
+  if (body.length > 1900000) return { error: 'too big' };
+  await env.DB.prepare("INSERT INTO c (k, body, at, ref) VALUES ('feed:v1', ?, ?, 0) ON CONFLICT(k) DO UPDATE SET body = excluded.body, at = excluded.at, ref = 0").bind(body, now).run();
+  FEED = { at: now, pinMac: j.pinMac || '', data, loaded: now };
+  return { ok: true, keys: Object.keys(data) };
+}
+/* التسجيل: أول ما Google يأكد رقم سري صح، والتغذية مش شغالة، نبعت المفتاح لـ Google مع الرقم ده */
+async function feedRegister(env, pin) {
+  const r = await fetch(GAS_URL, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'workerFeedSetToken', pin, token: env.FEED_TOKEN }), redirect: 'follow' });
+  const j = JSON.parse(await r.text());
+  if (j && j.ok) return await feedPull(env, true);
+  return j;
+}
+
 /* الرقم السري الصح بيتفتكر في ذاكرة الـ Worker بس (مش في D1)، بدل ما نسأل Google مع كل طلب.
    لو التأكيد أقدم من 30 ثانية بنعيد السؤال في الخلفية، فالرقم اللي اتلغى بيترفض في خلال ثواني.
    ولو أقدم من 10 دقايق بنستنى Google الأول. */
@@ -93,9 +179,12 @@ async function authCheck(k, pin) {
   else AUTH.delete(k);
   return auth;
 }
-async function authOk(pin, ctx) {
+async function authOk(pin, ctx, env) {
+  const byFeed = env ? await feedPinOk(env, pin) : null;
+  if (byFeed === true) return null;   /* بصمة آخر سحبة (أحدث من 15 دقيقة) */
   const k = await sha('auth|' + pin), now = Date.now(), at = AUTH.get(k);
-  if (at && now - at < AUTH_MS) {
+  /* السحبة الحديثة بتقول الرقم ده مش هو: منعتمدش على الذاكرة، Google يقرر دلوقتي */
+  if (at && now - at < AUTH_MS && byFeed !== false) {
     if (now - at > AUTH_RECHECK_MS && !AUTH_BUSY.has(k)) {
       AUTH_BUSY.add(k);
       ctx.waitUntil(authCheck(k, pin).catch(() => {}).finally(() => AUTH_BUSY.delete(k)));
@@ -103,6 +192,10 @@ async function authOk(pin, ctx) {
     return null;
   }
   const auth = await authCheck(k, pin);
+  if (auth.ok && env && env.FEED_TOKEN && now - FEED_REG_AT > 10 * 60000) {
+    const f = await feedLoad(env);
+    if (!f || !f.pinMac || now - f.at > FEED_AUTH_MS) { FEED_REG_AT = now; ctx.waitUntil(feedRegister(env, pin).catch(() => {})); }
+  }
   return auth.ok ? null : auth;
 }
 
@@ -110,7 +203,9 @@ async function read(u, env, ctx, action) {
   if(action!=='callsGet' && action!=='callsList' && action!=='getShortages'){
     var pin=u.searchParams.get('pin')||'';
     if(!pin)return out(JSON.stringify({ok:false,lockError:true,error:'سجّل الدخول لعرض البيانات'}));
-    var bad=await authOk(pin, ctx);
+    const fed = await feedRead(u, env, ctx, action);
+    if (fed) return fed;
+    var bad=await authOk(pin, ctx, env);
     if(bad)return out(JSON.stringify(bad));
   }
   const qs = gasQs(u);
@@ -173,6 +268,9 @@ async function callsHold(u, env) {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(feedPull(env, false).then(r => { if (r && r.error) console.log('feed: ' + r.error); }).catch(e => console.log('feed failed: ' + e.message)));
+  },
   async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const u = new URL(request.url);
@@ -180,7 +278,10 @@ export default {
       if (u.searchParams.get('hub.verify_token') === 'elsousy2026wa')
         return new Response(u.searchParams.get('hub.challenge') || '');
       const action = u.searchParams.get('action');
-      if (action === 'ping') return out(JSON.stringify({ ok: true, fast: true, db: !!env.DB, mem: MEM.size, v: 4 }));
+      if (action === 'ping') {
+        const f = await feedLoad(env).catch(() => null);
+        return out(JSON.stringify({ ok: true, fast: true, db: !!env.DB, mem: MEM.size, v: 5, feed: !!env.FEED_TOKEN, feedAge: f ? Math.round((Date.now() - f.at) / 1000) : null }));
+      }
       try {
         if (action === 'callsSet') return await callsSet(u, env);
         if (action === 'callsHold') return await callsHold(u, env);

@@ -811,6 +811,20 @@ var LEGACY_FAST_READ = { callsGet:1, callsList:1, callsReport:1, getHomeBundle:1
 var FAST_READ = LEGACY_FAST_READ;
 var FAST_BYPASS_UNTIL = 0;
 var FAST_MAX_STALE_S = 1800; // نسخة أقدم من 30 دقيقة: نستنى Google، ولو وقع نعرض القديم
+/* أرقام الرئيسية بس: لو النسخة السريعة أقدم من 30 دقيقة، نعرضها على طول (ومكتوب عليها عمرها)
+   ونجيب الجديد من Google في الخلفية ونبدّلها أول ما يوصل — بدل ما الشاشة تفضل تلف 30 ثانية أو أكتر.
+   (Google بقى بياخد أكتر من 30 ثانية، فتحديث الـ Worker في الخلفية بيتقطع والنسخة بتفضل قديمة) */
+var QUICK_STALE = { getHomeBundle: 1, getStaffKPI: 1, getMonthTotalsRaw: 1 };
+var FRESH = {}, FRESH_BUSY = {}, FRESH_FAIL = {}, FRESH_TM = null;
+function freshArrived(){
+  clearTimeout(FRESH_TM);
+  FRESH_TM = setTimeout(function(){
+    if (Object.keys(FRESH_BUSY).length) return;            /* لسه فيه رد جاي — نستناه */
+    if (typeof CUR === 'undefined' || CUR !== 'sales' || TAB !== 0 || document.hidden) return;
+    if (HOME_IN_FLIGHT){ FRESH_TM = setTimeout(freshArrived, 1000); return; }
+    pgHome();
+  }, 300);
+}
 var SHORTAGE_URL = 'https://script.google.com/macros/s/AKfycbyKMrAmkZ9Ipjgy59Kak2nUT0YsW0xfTWVjypo8J1Izaiof-qky7p2-Ebugx--HWjGK8A/exec';
 
 /* ═══════════ ١) القاموس ═══════════
@@ -1328,12 +1342,27 @@ function api_(action, params, base){
   for (var k in (params || {})) if (params[k] != null) qs += '&' + k + '=' + encodeURIComponent(params[k]);
   var slow = function(){ return fetch((base || SCRIPT_URL) + qs + '&_ts=' + Date.now(), { cache: 'no-store' }).then(function(r){ return r.json(); }); };
   if (base || !FAST_URL || !FAST_READ[action] || Date.now() < FAST_BYPASS_UNTIL) return slow();
+  if (QUICK_STALE[action] && FRESH[qs] && Date.now() - FRESH[qs].at < 60000) return Promise.resolve(FRESH[qs].d);
   var ctl = window.AbortController ? new AbortController() : null, tm = ctl && setTimeout(function(){ ctl.abort(); }, 30000);
   return fetch(FAST_URL + qs, { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
     .then(function(r){ if (!r.ok) throw new Error('fast ' + r.status); return r.json(); })
     .then(function(d){ clearTimeout(tm); if (d && d.proxyError) throw new Error('fast proxy'); return d; }, function(e){ clearTimeout(tm); throw e; })
     .then(function(d){
-      if (d && d._stale && Number(d._age) > FAST_MAX_STALE_S) return slow().then(function(x){ return x && x.ok !== false ? x : d; }, function(){ return d; });
+      if (d && d._stale && Number(d._age) > FAST_MAX_STALE_S){
+        if (!QUICK_STALE[action]) return slow().then(function(x){ return x && x.ok !== false ? x : d; }, function(){ return d; });
+        if (!FRESH_BUSY[qs] && !(FRESH_FAIL[qs] > Date.now() - 60000)) FRESH_BUSY[qs] = slow().then(function(x){
+          if (x && x.ok !== false && !x.lockError && !x.pinError){ FRESH[qs] = { d: x, at: Date.now() }; return true; }
+          FRESH_FAIL[qs] = Date.now();
+        }, function(e){ FRESH_FAIL[qs] = Date.now(); logErr(e); }).then(function(ok){ delete FRESH_BUSY[qs]; if (ok) freshArrived(); });
+        /* لو عندنا نسخة من Google أحدث من نسخة الـ Worker، هي اللي تتعرض (عشان الأرقام متقعش لورا) */
+        var f = FRESH[qs], fAge = f ? (Date.now() - f.at) / 1000 : Infinity;
+        if (f && fAge < Number(d._age)){
+          var r = Object.assign({}, f.d);
+          if (fAge > FAST_MAX_STALE_S){ r._stale = 1; r._age = Math.round(fAge); }
+          return r;
+        }
+        return d;
+      }
       return d;
     })
     .catch(function(){ return slow(); });
@@ -2600,6 +2629,14 @@ function pgHome(){
       if(!complete){
         var sync=document.getElementById('sync');
         if(sync){sync.textContent=tr('cached')+' · '+tr('refreshing');sync.classList.add('old');}
+        return;
+      }
+      var oldAge=Math.max.apply(null,res.map(function(x){return x&&x._stale?Number(x._age)||0:0;}));
+      if(oldAge>FAST_MAX_STALE_S){
+        /* نسخة قديمة من الـ Worker: نعرضها بعمرها والجديد جاي من Google في الخلفية */
+        drawHome(res[0], res[1], true);
+        var sy=document.getElementById('sync');
+        if(sy){var mins=Math.round(oldAge/60);sy.textContent='أرقام من '+(mins>=90?Math.round(mins/60)+' ساعة':mins+' دقيقة')+' · '+tr('refreshing');sy.classList.add('old');}
         return;
       }
       // Never persist a partial snapshot over the last authoritative home cache.

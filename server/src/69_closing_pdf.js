@@ -168,6 +168,12 @@ function pdfParseClose_(content) {   // بيرجّع {rows:{key:{sys,user,diff}|
 }
 
 var CLOSE_SHIFT_FOLDER_ = '1byAiIt5nBO483x_mKJVHkB2bI_t-84V9';   // PDF تقفيل كل وردية
+/* اسم الملف لازم يكون لنفس اليوم بالظبط: dailyclose_YYYY-MM-DD_… أو shiftid_N_userid_N_YYYY-MM-DD_… */
+function closingPdfIsDay_(name, kind, dateStr) {
+  var m = kind === 'daily' ? /^dailyclose_(\d{4}-\d{2}-\d{2})_/.exec(String(name || ''))
+                           : /^shiftid_\d+_userid_\d+_(\d{4}-\d{2}-\d{2})_/.exec(String(name || ''));
+  return !!m && m[1] === dateStr;
+}
 /* بيقرا تقفيل يوم (اليومي + ورديّاته) من الدرايف. اليوم المقفول مابيتغيّرش فبيتخزن (٦٠ يوم بس عشان حد التخزين). */
 function closingPdfRead_(dateStr) {
   var P = PropertiesService.getScriptProperties(), key = 'CLP2_' + dateStr;
@@ -176,10 +182,12 @@ function closingPdfRead_(dateStr) {
   };
   var out = { daily: null, shifts: [] };
   try {
+    /* ⚠️ بحث الدرايف «title contains» بيطابق كلمات مش نص بالظبط: بحث 2026-12-12 كان بيرجّع
+       ملف 2026-12-22 (أحدث، فكان بيتاخد مكانه) وورديات يناير وفبراير. فبنفلتر بالاسم بالظبط. */
     var it = DriveApp.getFolderById(CLOSE_PDF_FOLDER_).searchFiles("title contains 'dailyclose_" + dateStr + "'"), dailyFiles = [], shiftFiles = [];
-    while (it.hasNext()) dailyFiles.push(it.next());
+    while (it.hasNext()) { var df = it.next(); if (closingPdfIsDay_(df.getName(), 'daily', dateStr)) dailyFiles.push(df); }
     var si = DriveApp.getFolderById(CLOSE_SHIFT_FOLDER_).searchFiles("title contains '_" + dateStr + "_'");
-    while (si.hasNext()) shiftFiles.push(si.next());
+    while (si.hasNext()) { var sf0 = si.next(); if (closingPdfIsDay_(sf0.getName(), 'shift', dateStr)) shiftFiles.push(sf0); }
     var signature = function (f) { return f.getId() + ':' + f.getLastUpdated().getTime() + ':' + f.getSize(); };
     var sourceVersion = dailyFiles.concat(shiftFiles).map(signature).sort().join('|');
     var cached = P.getProperty(key);

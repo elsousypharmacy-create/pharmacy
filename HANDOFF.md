@@ -2,6 +2,10 @@
 
 Read this first when you start a new session on this repo. It has **no secrets**: never add keys, PINs, tokens or customer names to this file or anywhere in the repo (it is public).
 
+## Closing PDF matched to the wrong day — 2026-12-23
+- Bug: `closingPdfRead_` used Drive `title contains 'dailyclose_<date>'` / `'_<date>_'`, which matches words, not exact text. For 2026-12-12 it also returned dailyclose_2026-12-22 (newer, so it won) and shift PDFs from Jan/Feb; Dec 10 and Dec 11 also pulled Oct/Nov shift PDFs. Dashboard closing for Dec 12 showed Dec 22's numbers and a false cash gap (6,662.30 vs real 3,338.22).
+- Fix (`server/src/69_closing_pdf.js`): `closingPdfIsDay_` keeps only `dailyclose_<date>_…` and `shiftid_N_userid_N_<date>_…`. Stored `CLP2_<date>` results refresh by themselves (their source list changes). Test: `node tools/test-closing-pdf-date-match.js`.
+
 ## Who and how to talk
 - Owner: Ahmed Elsousy, pharmacist, manages the pharmacy **remotely from Saudi Arabia**. Reply in **short Egyptian Arabic**, outcome first, no long explanations.
 - Standing rules: **tell him the plan first and agree before building anything big** (small fixes he asks for are fine). Never ask for passwords/tokens in chat (he enters them in the dashboard). Commit straight to `main`. Don't touch the delivery system.

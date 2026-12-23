@@ -163,9 +163,9 @@ function doGet(e) {
     return jsonResponseStaff(sendDebtReminderSMS_(e.parameter.phone, e.parameter.name, e.parameter.amount));
   }
   if (action === 'getExpensesData') return jsonResponseStaff(
-    cachedCall_('exp_review_v1', e.parameter, function(){ return getExpensesData(e.parameter); }, cacheTTL_(e.parameter)));
+    cachedCall_('exp_review_v2', e.parameter, function(){ return getExpensesData(e.parameter); }, cacheTTL_(e.parameter)));
   if (action === 'getProfitLoss') return jsonResponseStaff(
-    cachedCall_('pl_review_v1', e.parameter, function(){ return getProfitLossData(e.parameter); }, 600));
+    cachedCall_('pl_review_v2', e.parameter, function(){ return getProfitLossData(e.parameter); }, 600));
   if (action === 'getNetWorth') return jsonResponseStaff(getNetWorthData());
   if (action === 'getConnecteamHours') return jsonResponseStaff(getConnecteamHours(e.parameter.from, e.parameter.to));
   if (action === 'getDayInvoices') return jsonResponseStaff(getDayInvoices(e.parameter.date));

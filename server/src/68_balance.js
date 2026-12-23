@@ -29,9 +29,6 @@ function getBalanceSheet() {
     var invCost = Math.round(n('اجمالى المخزون تكلفة')), invRetail = Math.round(n('اجمالى المخزون جمهور'));
     var incoming = Math.round(n('تكلفة الطلبيات تحت الاستلام'));
     var claimsTotal = claims.reduce(function (s, c) { return s + c.amount; }, 0);
-    var agentsDue = 0;
-    try { ((getAgentsSnap() || {}).agents || []).forEach(function (a) { if (a.balance > 0) agentsDue += a.balance; }); } catch (eA) {}
-    agentsDue = Math.round(agentsDue);
 
     var inp = bsRead_('BS_INPUT') || {};
     var v = function (k) { return (inp[k] === undefined || inp[k] === null) ? null : inp[k]; };
@@ -49,7 +46,6 @@ function getBalanceSheet() {
     ];
     var liabs = [
       { k: 'claims', label: 'مطالبات الشركات', amount: claimsTotal, sub: claims.slice(0, 3).map(function (c) { return c.name + ' ' + c.amount; }).join(' · ') },
-      { k: 'agents', label: 'عمولات المندوبين', amount: agentsDue },
       { k: 'salaries', label: 'مرتبات مستحقة', amount: v('salaries'), manual: true },
       { k: 'other_liabs', label: 'التزامات تانية', amount: v('other_liabs'), manual: true, optional: true }
     ];

@@ -21,8 +21,6 @@ for (const page of pages) {
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 assert(index.includes('id="novaBootGuard"'), 'boot guard script is missing from index.html');
 assert(/<script>window\.__novaBooted=true;/.test(index), 'the main app script must announce that it started');
-// The NOVA shortcut belongs in the page body, never inside a JavaScript string.
-assert.strictEqual((index.match(/<a id="novaHomeAccess"/g) || []).length, 1, 'exactly one NOVA shortcut anchor');
-const anchorAt = index.indexOf('<a id="novaHomeAccess"');
-assert(anchorAt > index.lastIndexOf('</script>'), 'the NOVA shortcut anchor must sit after the last script, in the page body');
-console.log('PASS index.html and every page parse; boot guard present; shortcut is in the body');
+// The NOVA Rx shortcut was removed from Home (2026-12-23): its data stopped on 2026-11-11.
+assert(!/novaHomeAccess|home-nova-shortcut|nova-monitor\.html|nova-home-progress/.test(index), 'NOVA Rx shortcut must stay removed');
+console.log('PASS index.html and every page parse; boot guard present; no NOVA shortcut');

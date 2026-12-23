@@ -93,11 +93,6 @@ await t('custom shows the two date fields; going back to اليوم removes them
   await page.waitForFunction(() => document.querySelector('#p-bot .wa-hero .h-num small')?.textContent.includes('اليوم'));
   assert.equal(await page.locator('.m-custom').count(), 0); assert.equal(ranges.at(-1), 'today');
 });
-await t('home: the floating «NOVA Rx» button hides when the in-card NOVA Rx link exists (it duplicated it and covered the last row)', async () => {
-  const shown = () => page.evaluate(() => getComputedStyle(document.getElementById('novaHomeAccess')).display);
-  await page.evaluate(() => document.body.classList.add('home-flash-mode'));
-  assert.equal(await shown(), 'flex', 'without the in-card link the floating button stays (fallback)');
-  await page.evaluate(() => { const a = document.createElement('a'); a.className = 'home-nova-shortcut'; a.id = '__probe'; document.body.appendChild(a); });
   assert.equal(await shown(), 'none', 'with the in-card link it is hidden');
   await page.evaluate(() => { document.getElementById('__probe').remove(); document.body.classList.remove('home-flash-mode'); });
 });

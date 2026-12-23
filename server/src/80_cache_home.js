@@ -198,7 +198,6 @@ function getHomeBundle() {
     maintenance: safe_('maintenance', function () { return getMaintenanceStatus(); }),
     attendance:  safe_('attendance',  function () { return getAttendanceLiveV2(); }),
     expiry:      safe_('expiry',      function () { return getExpiryByMonth(); }),
-    agents:      safe_('agents',      function () { return getAgentsData(); }),
     debts:       safe_('debts',       function () { return fxDebtsCached_(); }),
     generated:   Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd HH:mm:ss')
   };

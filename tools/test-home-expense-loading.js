@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync(require('path').join(__dirname,'../index.html'),'utf8');
-const source=html.slice(html.indexOf('var HOME_MR ='),html.indexOf('function heroSelect('));
+const source=html.slice(html.indexOf('var HOME_MR ='),html.indexOf('function heroDots('));
 const sample={ok:true,lastEntry:'2026-11-02',staleDays:0,sourceError:'',items:[
  {date:'2026-11-02',amount:17,category:'تشغيل',name:'private fixture'},
  {date:'2026-11-02',amount:3,category:'متنوعة',fromLedger:true},

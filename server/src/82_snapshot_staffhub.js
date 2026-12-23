@@ -160,7 +160,6 @@ function buildSnapshot() {
 
     build('الديون',    'debts',     function () { return getDebtsData(); });
     build('المخزون',   'inventory', function () { return getInventoryAging_uncached(); });
-    build('المندوبين', 'agents',    function () { return getAgentsData(); });
 
     // نفضّي الكاش عشان أول فتحة جاية تقرا اللقطة الجديدة
     ['snap_debts', 'snap_inventory', 'snap_agents', 'fx_home_bundle', 'fx_inv_aging', 'fx_debts']
@@ -199,7 +198,7 @@ function snapshotStatus() {
   var on = ScriptApp.getProjectTriggers().some(function (t) {
     return t.getHandlerFunction() === 'buildSnapshot';
   });
-  var names = ['debts', 'inventory', 'agents'];
+  var names = ['debts', 'inventory'];
   var files = names.map(function (n) {
     var s = snapLoad_(n);
     return { name: n, ready: !!s, builtAt: s ? (s.snapshot_at || '') : '' };
@@ -262,7 +261,6 @@ function getHomeBundleFast() {
     maintenance: safe_('maintenance', function () { return getMaintenanceStatus(); }),
     // من اللقطة
     expiry:      safe_('expiry',      function () { return getExpiryByMonthSnap(); }),
-    agents:      safe_('agents',      function () { return getAgentsSnap(); }),
     debts:       safe_('debts',       function () { return getDebtsSnap(); }),
     generated:   Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd HH:mm:ss')
   };

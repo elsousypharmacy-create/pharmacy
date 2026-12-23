@@ -19,7 +19,7 @@
   window.addEventListener('error',function(){if(!window.__novaBooted)show();});
   window.addEventListener('load',function(){setTimeout(function(){if(!window.__novaBooted)show();},4000);});
 })();</script>
-<style id="novaHomeAccessCss">#novaHomeAccess{display:none;position:fixed;left:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:120;padding:8px 12px;border:1px solid #3978a5;border-radius:24px;background:#132a3b;color:#d9f0ff;text-decoration:none;font:700 12px Cairo,system-ui,sans-serif;box-shadow:0 5px 20px #0008}body.home-flash-mode #novaHomeAccess{display:flex;align-items:center;gap:6px}body.home-flash-mode:has(.home-nova-shortcut) #novaHomeAccess{display:none}@media(max-width:380px){#novaHomeAccess{padding:7px 9px;font-size:11px}}</style>
+
 
 <title>صيدلية السوسي</title>
 <link rel="apple-touch-icon" href="icon-192.png?v=2">
@@ -50,7 +50,7 @@
 #p-home .home-flash-page[data-flash-key="period"] .h-mini{min-height:76px!important;padding:10px!important}
 #p-home .home-flash-page[data-flash-key="period"] .h-minis{margin-top:9px!important;gap:8px!important}
 #p-home .home-flash-page[data-flash-key="period"] .period-card-footer{margin-top:10px!important}
-.home-nova-shortcut{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;min-height:43px;margin-top:7px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);color:var(--ink);text-decoration:none}.home-nova-shortcut b{font-size:12px}.home-nova-shortcut small{display:block;font-size:10px;color:var(--ink-2)}.home-nova-shortcut>span:last-child{font-size:22px;color:var(--brand)}</style>
+</style>
 <style>
 /* ══════════════════════════════════════════════════════════
    نظام التصميم — المصدر الوحيد لكل شكل في التطبيق.
@@ -715,8 +715,6 @@ body{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
 @keyframes sync-rotate{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.sync-loader,.refresh-spinning svg{animation:none}}
 </style>
-<style>.home-nova-shortcut>span:first-child{min-width:0;flex:1}.home-nova-shortcut small{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.home-nova-percent{font-size:10px;white-space:nowrap;color:var(--brand);flex-shrink:0}.home-nova-shortcut.in-actions .home-nova-percent{font-size:9px}</style>
-<script src="nova-home-progress.js" defer></script>
 </head>
 <body><script>/* أحمد طلب يتشال: شاشة التحميل اللي في الأول — الصفحة بتفتح على طول */try{if(localStorage.getItem('theme')==='light')document.body.classList.add('light')}catch(e){}</script>
 
@@ -1076,7 +1074,7 @@ var T = {
   debtToday:['دين اليوم','Debt today'], vsYesterday:['عن أمس','vs yesterday'],
   onShiftNow:['موجودين دلوقتي','On shift now'], nobodyIn:['محدش سجّل دخول','Nobody clocked in'],
   overdueDebt:['ديون متأخرة','Overdue debt'], expiringSoon:['أصناف بتنتهي','Expiring stock'],
-  failedMsgs:['رسايل فشلت','Failed messages'], agentsDue:['مستحقات مندوبين','Referrer balances'],
+  failedMsgs:['رسايل فشلت','Failed messages'],
   openSection:['افتح','Open'],
 
   /* مبيعات */
@@ -1111,7 +1109,6 @@ var T = {
 
   /* عملاء */
   customers:['العملاء','Customers'], messages:['الرسائل','Messages'],
-  agents:['المندوبين','Referrers'],
   doctors:['دكاترة','Doctors'],
   effTitle:['كفاءة الطلبيات','Ordering efficiency'], effAvg:['متوسط مدة النقص','Avg shortage time'],
   effStale:['ناقص +3 أيام','Short 3+ days'], effRepeat:['بيخلص بتكرار','Repeat stockouts'],
@@ -1578,17 +1575,6 @@ function monthSlide(M){
   var result=monthSlideRegular(M);if(typeof HOME_FLASH_MODE!=='undefined' && HOME_FLASH_MODE){result=homeFlashPeriodContent(result);return result;}return result;
 }
 var HOME_PERIOD_CHART_DATA=null;
-function homePeriodChartHtml(M){
-  var r=M.r || homeRange(),m=M.m || {};
-  var rows=m.source==='pos-invoices-v1' && Array.isArray(m.daily)?m.daily.filter(function(d){return d.date>=r.from && d.date<=r.to && d.net!=null && Number.isFinite(Number(d.net));}).slice().sort(function(a,b){return a.date.localeCompare(b.date);}):[];
-  HOME_PERIOD_CHART_DATA={range:r,rows:rows};
-  if(!rows.length)return '<div class="period-trend-empty">الرسم غير متاح لهذه الفترة</div>';
-  var max=Math.max.apply(null,[1].concat(rows.map(function(d){return Math.abs(Number(d.net));})));
-  var w=320,gap=2,bw=Math.max(2,(w-16)/rows.length-gap);
-  var bars=rows.map(function(d,i){var value=Number(d.net),height=Math.max(1,Math.abs(value)/max*48),x=8+i*(w-16)/rows.length,y=value>=0?57-height:57;return '<rect x="'+x.toFixed(2)+'" y="'+y.toFixed(2)+'" width="'+bw.toFixed(2)+'" height="'+height.toFixed(2)+'" rx="1.5" fill="var(--'+(value<0?'bad':'brand')+')"><title>'+esc(d.date)+' · '+esc(num(value))+'</title></rect>';}).join('');
-  return '<button class="period-trend" onclick="homePeriodChartDetails()" aria-label="تفاصيل صافي المبيعات اليومية"><small>صافي المبيعات اليومي · '+rows.length+' يوم متاح</small><svg viewBox="0 0 320 68" role="img" aria-label="أعمدة صافي المبيعات من '+esc(r.from)+' إلى '+esc(r.to)+'">'+bars+'</svg><span><small>'+esc(r.from)+'</small><small>'+esc(r.to)+'</small></span></button>';
-}
-function homePeriodChartDetails(){var data=HOME_PERIOD_CHART_DATA;if(!data)return;openMenu('حركة صافي المبيعات','<p class="camera-meta">'+esc(data.range.from)+' — '+esc(data.range.to)+' · الأيام غير المتاحة لا تُحسب صفرًا</p>'+data.rows.map(function(d){return row(esc(d.date),'',ltr(num(d.net))+'');}).join(''));}
 function homeVisitAverage(days,range){
   var map={};(days || []).forEach(function(d){if(d.date>=range.from && d.date<=range.to && d.has && d.visits!==null && d.visits!==undefined && Number.isFinite(Number(d.visits)))map[d.date]=Number(d.visits);});
   var keys=Object.keys(map),total=keys.reduce(function(t,k){return t+map[k];},0);
@@ -1638,7 +1624,6 @@ function loadHomeMonth(){
     if(active()){var box=document.getElementById('heroMonth');if(box)box.innerHTML=monthSlide(data);}
   }).catch(function(e){logErr(e);if(active() && old){var kept=document.getElementById('heroMonth');if(kept)kept.insertAdjacentHTML('beforeend',reportDataStatus('<p>تعذر التحديث؛ المعروض آخر نتيجة محفوظة.</p>',true,'period-refresh-'+R.from+'-'+R.to,true));}if(active() && !old){var box=document.getElementById('heroMonth');if(box)box.innerHTML='<div class="period-card">'+homePeriodTabs()+'<div class="state err">ملخص الفترة ماتحمّلش</div><button class="btn btn-quiet" onclick="loadHomeMonth()">إعادة المحاولة</button></div>';}}).finally(function(){delete HOME_PERIOD_REQUESTS[key];});
 }
-function heroSelect(i){var s=document.getElementById('heroSlides');if(s && s.children[i])s.children[i].scrollIntoView({behavior:window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'nearest',inline:'center'});}
 function heroDots(){
   var s = document.getElementById('heroSlides'), d = document.getElementById('heroDots'); if (!s) return;
   var i = Math.round(Math.abs(s.scrollLeft) / s.clientWidth);
@@ -2113,7 +2098,7 @@ var SECTIONS = {
   money: [['month', function(){ return 'الأداء'; }], ['close', function(){ return 'الإغلاق اليومي'; }], ['exp', function(){ return tr('expenses'); }],
           ['debt',  function(){ return tr('debts'); }], ['bal', function(){ return 'بروجكت إكس'; }]],
   /* الإدارة: مش في الشريط — بتتفتح من ⚙️ */
-  admin: [['agents',function(){ return tr('agents'); }], ['docs', function(){ return tr('doctors'); }]]
+  admin: [['docs', function(){ return tr('doctors'); }]]
 };
 var CUR = 'sales', TAB = 0;
 
@@ -2132,7 +2117,8 @@ function go(sec, tab){
   if(sec==='team' && tab===1){openSheet('settings');settingsSelect('pages');return;}
   if(window.NOVA_APP==='whatsapp' && sec!=='bot'){sec='bot';tab=0;}   /* واتساب فقط: ماينفعش نخرج لقسم تاني */
   if (sec !== CUR || (tab || 0) !== TAB){ try { sessionStorage.removeItem('subCust'); sessionStorage.removeItem('subInv'); } catch (e) {} }
-  CUR = sec; TAB = tab || 0;
+  if (!SECTIONS[sec]) sec = 'sales';
+  CUR = sec; TAB = (SECTIONS[sec][tab || 0]) ? (tab || 0) : 0;
   try { if(window.NOVA_APP==='whatsapp'){ localStorage.setItem('waAppTab', String(TAB)); } else { sessionStorage.setItem('lastPage', JSON.stringify([CUR, TAB])); localStorage.setItem('lastPage', JSON.stringify([CUR, TAB])); } } catch (e) {}   /* السحب لتحت يرجّعك لنفس الصفحة */
   document.querySelectorAll('.secnav button').forEach(function(b){
     b.classList.toggle('on', b.dataset.sec === sec);
@@ -2162,9 +2148,9 @@ function render(sec, tab){
   if (BOXES[sec]) BOXES[sec].forEach(function(id, i){
     var el = document.getElementById(id); if (el) el.style.display = (i === tab) ? '' : 'none';
   });
-  ({ count:pgCounts, home:pgHome, month:pgSales, pl:pgPL, exp:pgExpenses, debt:pgDebts, bal:pgBalance, close:pgClosing,
+  ({ count:pgCounts, home:pgHome, month:pgSales, exp:pgExpenses, debt:pgDebts, bal:pgBalance, close:pgClosing,
      perf:pgStaffHub, aging:pgAging, expTab:pgAging, deadTab:pgAging, short:pgShort,
-     msgs:pgMessages, list:pgCustomers, agents:pgAgents, docs:pgDoctors, chats:pgChats, kpis:pgWaKpis })[key](key);
+     msgs:pgMessages, list:pgCustomers, docs:pgDoctors, chats:pgChats, kpis:pgWaKpis })[key](key);
 }
 
 
@@ -2667,7 +2653,7 @@ function drawHome(b, kpi, isOld){
     if (!isOld) markSync();
 
     var d = b.daily || {}, at = b.attendance || {}, dt = b.debts || {},
-        ex = b.expiry || {}, ag = b.agents || {};
+        ex = b.expiry || {};
 
     var salesT = d.sales_today || 0, salesY = d.sales_yesterday || 0;
     /* قبل ٦ المسا المقارنة بأمس مضلّلة (اليوم لسه مكملش)، فنعرض التقدّم بدل الفرق */
@@ -2813,8 +2799,6 @@ function drawHome(b, kpi, isOld){
     if (soon && soon.count) acts.push(task('warn', 'هتنتهي قريب', ltr(num(soon.totalCost)) + ' ' + tr('egp'), soon.count, "go('stock',2)"));
     var weak = emps.filter(function(e){ return e.invoices >= 3; }).sort(function(a,b){ return a.reg_pct - b.reg_pct; })[0];
     if (weak && weak.reg_pct < 50) acts.push(task('warn', 'تسجيل ' + esc(weak.name) + ' ضعيف', 'الهدف 75%', weak.reg_pct + '%', "go('team',0)"));
-    var dueAgents = (ag.agents || []).filter(function(a){ return a.balance > 0; });
-    if (dueAgents.length) acts.push(task('warn', 'مستحقات مندوبين', ltr(num(dueAgents.reduce(function(s,a){return s+a.balance;},0))) + ' ' + tr('egp'), dueAgents.length, "go('admin',0)"));
     HOME_PRIMARY=acts;HOME_MORE=homeMoreHtml();
     var snapAt = String((dt.snapshot_at || ex.snapshot_at || '')).slice(-8);
     html += '<div class="card home-actions"><div class="card-head"><div><small class="section-eyebrow">الأولويات</small><h3>يحتاج إلى إجراء</h3></div></div>' +
@@ -2900,7 +2884,7 @@ function loadHomeMore(){
   }).catch(logErr);
   api('doctorAdmin', { op: 'list' }).then(function(r){
     var dn = r && r.orders ? r.orders.filter(function(o){ return o.status !== 'تم'; }).length : 0;
-    setHomeSlot('docs', dn ? task('warn', 'طلبات دكاترة جديدة', 'مستنية رد', dn, "go('admin',1)") : '');
+    setHomeSlot('docs', dn ? task('warn', 'طلبات دكاترة جديدة', 'مستنية رد', dn, "go('admin',0)") : '');
   }).catch(logErr);
   api('getExpensesData', rangeParams('exp')).then(function(e){
     var bad = e && (e.stale || (e.itemizedStaleDays != null && e.itemizedStaleDays > 2));
@@ -3086,36 +3070,6 @@ function clientDateRange(range){
   return null;
 }
 
-/* ─────── مالية: الربح والخسارة ─────── */
-function pgPL(){
-  var box = document.getElementById('p-money');
-  apiCached('getProfitLoss', {}, box, drawPL);
-}
-function drawPL(d, box){
-  if (!d || !d.ok) { oops(box, "pgPL()"); return; }
-  {
-    /* الصافي = ربح − مصروفات − مرتبات. لو المصروفات باتت، الصافي
-       بيطلع أعلى من الحقيقة — فالتحذير لازم يظهر هنا كمان. */
-    var warn = d.exp_stale
-      ? ('<div class="state err" style="margin-bottom:10px">' + tr('plStale') +
-         ' ' + ltr(d.exp_stale_days) + ' ' + tr('daysWord') + '</div>')
-      : '';
-    var html = vitals(tr('pl'), d.month, [
-      { value: num(d.total_profit), label: tr('totalProfit'), tone: 'ok' },
-      { value: num(d.total_expenses), label: tr('totalExpenses'), tone: 'warn' },
-      { value: (d.net_profit==null?'قيد المراجعة':num(d.net_profit)), label: tr('netProfit'), tone: d.net_profit >= 0 ? 'ok' : 'bad' }
-    ]);
-    html += card(tr('pl'), d.month,
-      row(tr('salesPerf'), null, ltr(num(d.total_sales))) +
-      row(tr('salaries'), null, ltr(num(d.total_salaries_so_far))));
-    var days = (d.days || []).slice().reverse();
-    html += card(tr('byDay'), null, days.length ? days.map(function(x){
-      return row(x.date, tr('profit') + ' ' + ltr(num(x.profit)),
-        '<span style="color:var(--' + (x.net >= 0 ? 'ok' : 'bad') + ')">' + (x.net==null?'قيد المراجعة':ltr(num(x.net))) + '</span>');
-    }).join('') : emptyState());
-    box.innerHTML = warn + html;
-  }
-}
 
 /* ─────── مالية: المصروفات ─────── */
 function setExpRange(v){ setRange('exp', v, pgExpenses); }
@@ -3769,12 +3723,6 @@ function drawDebts(isOld){
   box.innerHTML = html;
 }
 
-function remind(btn, phone, name, amount){
-  btn.disabled = true; btn.textContent = '…';
-  api('sendDebtReminder', { phone: phone, name: name, amount: amount })
-    .then(function(r){ btn.textContent = r && r.ok ? tr('reminderSent') : tr('msgFailed'); })
-    .catch(function(e){ logErr(e); btn.textContent = tr('msgFailed'); });
-}
 
 /* ─────── موظفين: الحضور + الأداء في مكان واحد ─────── */
 var HR = { live: null, hist: null, kpi: null };
@@ -3873,11 +3821,6 @@ function setHomeStaffRange(v){
   function apply(){if(RANGE.homeStaff==='custom' && (!CUSTOM.homeStaff || !validHomePeriod(CUSTOM.homeStaff.from,CUSTOM.homeStaff.to))){RANGE.homeStaff=previous;CUSTOM.homeStaff=previousCustom;toast('اختر مدة صحيحة حتى اليوم، بحد أقصى سنة');return;}HOME_TEAM_PERIOD_SELECTED=true;HOME_STAFF_FLASH_POSITION='summary';loadHomeStaffPeriod();}
   setRange('homeStaff',v,apply);
 }
-function homeStaffSavedHtml(){
-  var saved=cacheGet('homeStaffPeriod',rangeParams('homeStaff'));
-  if(saved)HOME_STAFF_LABEL=saved.label || 'الفترة المختارة';
-  return saved?staffCardsHtml(saved.employees,saved.live,saved.rows,'home-period',!!saved.attendanceError):staffFlashLoadingHtml();
-}
 function loadHomeStaffPeriod(){
   var box=document.getElementById('homeTeamCards'),label=document.getElementById('homeTeamPeriod');if(!box)return;
   var params=rangeParams('homeStaff'),key=JSON.stringify(params),token=++HOME_TEAM_PERIOD_TOKEN,pin=storedPin(),cached=cacheGet('homeStaffPeriod',params);
@@ -3964,7 +3907,7 @@ function homeFlashLayout(html){
   });
   var team=template.content.querySelector('#homeTeamCards'),overview=root.querySelector('[data-flash-key="overview"]');if(team && overview){team.style.display='block';overview.appendChild(team);}
   var priorities=template.content.querySelector('.home-actions');if(priorities && overview){priorities.className='home-priorities-strip';priorities.setAttribute('aria-label','الأولويات');var head=priorities.querySelector('.card-head');if(head)head.innerHTML='<small>الأولويات</small><button type="button" onclick="homeFlashActionsDetails()">كل الإجراءات ←</button>';overview.appendChild(priorities);}
-  if(overview){var nova=document.createElement('a');nova.href='nova-monitor.html';nova.className='home-nova-shortcut';nova.setAttribute('aria-label','متابعة تطوير NOVA Rx');nova.innerHTML='<span><b>NOVA Rx</b><small>عناوين المهام والمسؤولون والحالات</small></span><span aria-hidden="true">‹</span>';overview.appendChild(nova);}homeFlashPrepareInsights(root);return root.outerHTML;
+  homeFlashPrepareInsights(root);return root.outerHTML;
 }
 function staffFlashValue(value){return value===null || value===undefined || !Number.isFinite(Number(value))?'—':ltr(num(value));}
 function staffFlashSum(employees,field){
@@ -4016,13 +3959,6 @@ function homeFlashViewportBounds(viewport,header,nav){
   var bottom=Math.min(viewport.bottom,nav?nav.top:viewport.bottom)-8;
   return {top:top,height:Math.max(0,Math.floor(bottom-top))};
 }
-function homeFlashPlaceShortcut(deck,available){
-  var overview=deck.querySelector('[data-flash-key="overview"]');if(!overview)return;
-  var nova=overview.querySelector('.home-nova-shortcut'),head=overview.querySelector('.home-priorities-strip .card-head');if(!nova || !head)return;
-  var compact=available<680,parent=compact?head:overview;
-  if(nova.parentNode!==parent)parent.appendChild(nova);
-  nova.classList.toggle('in-actions',compact);
-}
 function staffFlashFit(){
   teamViewportFit();
   if(typeof window==='undefined' || typeof document.querySelector!=='function')return;
@@ -4032,7 +3968,7 @@ function staffFlashFit(){
   if(deck.classList && deck.classList.contains('home-flash-deck')){
     var viewportTop=window.visualViewport && window.visualViewport.offsetTop || 0;
     var bounds=homeFlashViewportBounds({top:viewportTop,bottom:viewportTop+height},top && top.getBoundingClientRect(),nav && nav.getBoundingClientRect());
-    document.documentElement.style.setProperty('--home-flash-top',bounds.top+'px');document.documentElement.style.setProperty('--home-flash-host-height',bounds.height+'px');available=bounds.height;homeFlashPlaceShortcut(deck,available);
+    document.documentElement.style.setProperty('--home-flash-top',bounds.top+'px');document.documentElement.style.setProperty('--home-flash-host-height',bounds.height+'px');available=bounds.height;
   }
   deck.style.setProperty('--staff-flash-height',available+'px');deck.style.height=available+'px';deck.setAttribute('data-compact',available<600?'true':'false');deck.setAttribute('data-tight',available<450?'true':'false');
 }
@@ -4508,40 +4444,6 @@ function expMonthPDF(k){
   var g = EXP_GROUPS[k]; if (!g) return;
   expPDF([{ title: g.title, items: g.rows.slice().sort(function(a, b){ return a.name < b.name ? -1 : 1; }) }], 'صلاحية ' + g.title);
 }
-function expStaffText(){
-  var n = 0, lines = ['📋 أصناف بتنتهي خلال 6 شهور — صيدلية السوسي', 'نزّلها من الرف وحطها قدام أو جهّزها للمرتجع', ''];
-  EXP_STAFF.forEach(function(g){
-    lines.push('▪️ ' + g.title + ':');
-    g.items.forEach(function(r){ n++; lines.push('   ☐ ' + r.name + ' — ' + qtyFmt(Math.round(r.stock * 100) / 100) + ' علبة'); });
-    lines.push('');
-  });
-  lines.push('الإجمالي: ' + n + ' صنف');
-  return lines.join('\n');
-}
-function expStaffSheet(){
-  var s = document.getElementById('sheet'), ti = document.getElementById('sheet-title'), b = sheetBody();
-  s.classList.add('on'); ti.textContent = 'قايمة للعامل';
-  var n = EXP_STAFF.reduce(function(a, g){ return a + g.items.length; }, 0);
-  b.innerHTML = '<div class="state" style="text-align:start;padding:0 0 10px">' + ltr(n) + ' صنف بينتهوا خلال 6 شهور. ابعتها للعامل ينزّلها من الرف ويعلّم على اللي خلّصه.</div>' +
-    '<div class="btn-row" style="margin-bottom:12px"><button class="btn btn-primary" onclick="expStaffShare()">ابعت واتساب</button>' +
-    '<button class="btn btn-quiet" onclick="expStaffCopy()">انسخ</button><button class="btn btn-quiet" onclick="expStaffPrint()">PDF</button></div>' +
-    EXP_STAFF.map(function(g){
-      return '<div class="group-title">' + esc(g.title) + '</div>' + g.items.map(function(r){
-        return '<label class="row" style="cursor:pointer"><span style="display:flex;gap:10px;align-items:center"><input type="checkbox" style="width:20px;height:20px">' +
-          '<b style="font-weight:600">' + esc(r.name) + '</b></span><span class="row-val">' + ltr(qtyFmt(Math.round(r.stock * 100) / 100)) + ' علبة</span></label>';
-      }).join('');
-    }).join('');
-}
-function expStaffShare(){
-  var txt = expStaffText();
-  if (navigator.share) navigator.share({ text: txt }).catch(function(){});
-  else window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
-}
-function expStaffCopy(){
-  var txt = expStaffText();
-  (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function(){ toast('✓ اتنسخت'); }, function(){ toast('مقدرتش أنسخ'); });
-}
-function expStaffPrint(){ expPDF(EXP_STAFF, 'أصناف بتنتهي خلال 6 شهور'); }
 function expPDF(GR, heading){
   var w = window.open('', '_blank'); if (!w){ toast('افتح النوافذ المنبثقة'); return; }
   var n = GR.reduce(function(a, g){ return a + g.items.length; }, 0);
@@ -4917,26 +4819,6 @@ function sheetItems(items, subFn){
 }
 
 /* نافذة أصناف شهر معيّن */
-function expSheet(key){
-  var d = INV.data; if (!d) return;
-  var bucket = (key === 'expired')
-    ? d.expiry_by_month.expired
-    : (key === 'later' ? d.expiry_by_month.later
-                       : d.expiry_by_month.months[key]);
-  if (!bucket) return;
-  var t = document.getElementById('sheet-title'), b = sheetBody();
-  document.getElementById('sheet').classList.add('on');
-  t.textContent = (key === 'expired') ? tr('expiredNow') : bucket.label;
-  b.innerHTML =
-    '<div class="mini-grid"><div class="mini"><small>' + tr('items') + '</small><b>' +
-      LRI + num(bucket.count) + PDI + '</b></div>' +
-    '<div class="mini"><small>' + tr('stockValue') + '</small><b style="color:var(--bad)">' +
-      LRI + num(bucket.totalCost) + PDI + '</b></div></div>' +
-    (bucket.items || []).slice(0, 120).map(function(it){
-      return rowLite(it.name, ltr(it.stock) + ' ' + tr('qty') + ' · ' + ltr(it.expire),
-        ltr(num(it.cost)));
-    }).join('');
-}
 
 /* ─────── مخزون: النواقص ─────── */
 var SHORT_DATA = null, SHORT_SEC = 'zero', SHORT_OPEN = {}, EFF = null;
@@ -5894,34 +5776,9 @@ function settingsPagesHtml(){
       link('🩺', 'صفحة الدكاترة', '', 'doctors.html') +
     '</div>') +
     card('الإدارة', null, '<div class="tiles">' +
-      tile('👥', tr('agents'), "closeSheet();go('admin',0)") +
-      tile('👨‍⚕️', tr('doctors'), "closeSheet();go('admin',1)") +
+      tile('👨‍⚕️', tr('doctors'), "closeSheet();go('admin',0)") +
     '</div>');
 }
-
-/* ─────── عملاء: المندوبين ─────── */
-function pgAgents(){
-  var box = document.getElementById('p-admin');
-  apiCached('getAgents', {}, box, drawAgents);
-}
-function drawAgents(d, box){
-  if (!d || !d.ok) { oops(box, "pgAgents()"); return; }
-  {
-    var list = d.agents || [];
-    var html = vitals(tr('agents'), null, [
-      { value: num(list.length), label: tr('agents'), tone: 'brand' },
-      { value: num(list.reduce(function(s,a){ return s + a.activated; }, 0)), label: tr('active'), tone: 'ok' },
-      { value: num(list.reduce(function(s,a){ return s + a.balance; }, 0)), label: tr('due'), tone: 'warn' }
-    ]);
-    html += card(tr('agents'), null, list.length ? list.map(function(a){
-      return row(a.agentName || a.agentPhone,
-        ltr(a.activated) + ' ' + tr('active') + ' · ' + ltr(a.pending) + ' ' + tr('pending'),
-        ltr(num(a.balance)));
-    }).join('') : emptyState());
-    box.innerHTML = html;
-  }
-}
-
 
 var SETTINGS={root:null,owner:null,key:'',scroll:{},loaded:{},dirty:{}};
 function settingsIcon(key){
@@ -5930,7 +5787,7 @@ function settingsIcon(key){
 }
 function settingsMenuHtml(){
   var groups=[['التشغيل اليومي',['pages','bot','camera']],['التفضيلات والحماية',['appearance','security']],['الخدمات والربط',['ai','delivery']],['إدارة النظام',['server','advanced']]];
-  return '<div class="settings-intro"><small class="section-eyebrow">لوحة التحكم</small><h2>إعدادات الصيدلية</h2><p>التشغيل، الربط وحماية اللوحة</p></div><div class="settings-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" placeholder="ابحث عن إعداد…" aria-label="البحث في الإعدادات" oninput="settingsFilter(this.value)"></div>'+groups.map(function(g){return '<div class="settings-category"><h4>'+g[0]+'</h4><div class="settings-group">'+g[1].map(function(key){var x=SETTINGS_ITEMS.filter(function(i){return i[0]===key;})[0];return '<button class="settings-link" data-settings-search="'+esc(x[1]+' '+x[2])+'" onclick="settingsSelect(\''+key+'\')"><i>'+settingsIcon(key)+'</i><span><b>'+x[1]+'</b><small>'+x[2]+'</small></span><em aria-hidden="true">‹</em></button>';}).join('')+'</div></div>';}).join('')+'<div class="settings-category"><h4>متابعة التطوير</h4><div class="settings-group"><a class="settings-link" href="nova-monitor.html" data-settings-search="NOVA Rx متابعة التطوير"><i>◈</i><span><b>متابعة NOVA Rx</b><small>المهام ونسبة التقدم والمسؤولون</small></span><em aria-hidden="true">‹</em></a></div></div><p id="settingsNoMatch" class="state" hidden>لا توجد إعداد بالاسم ده</p>';
+  return '<div class="settings-intro"><small class="section-eyebrow">لوحة التحكم</small><h2>إعدادات الصيدلية</h2><p>التشغيل، الربط وحماية اللوحة</p></div><div class="settings-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" placeholder="ابحث عن إعداد…" aria-label="البحث في الإعدادات" oninput="settingsFilter(this.value)"></div>'+groups.map(function(g){return '<div class="settings-category"><h4>'+g[0]+'</h4><div class="settings-group">'+g[1].map(function(key){var x=SETTINGS_ITEMS.filter(function(i){return i[0]===key;})[0];return '<button class="settings-link" data-settings-search="'+esc(x[1]+' '+x[2])+'" onclick="settingsSelect(\''+key+'\')"><i>'+settingsIcon(key)+'</i><span><b>'+x[1]+'</b><small>'+x[2]+'</small></span><em aria-hidden="true">‹</em></button>';}).join('')+'</div></div>';}).join('')+'<p id="settingsNoMatch" class="state" hidden>لا توجد إعداد بالاسم ده</p>';
 }
 function settingsFilter(value){
   var q=String(value || '').trim().toLowerCase(),n=0;
@@ -6011,8 +5868,7 @@ function openSheet(kind){
     b.innerHTML =
       '<div class="group-title">في اللوحة</div><div class="tiles">' +
         tile('💬', 'محادثات البوت', 'closeSheet();go(\'bot\')') +
-        tile('👥', tr('agents'), 'closeSheet();go(\'admin\',0)') +
-        tile('👨‍⚕️', tr('doctors'), 'closeSheet();go(\'admin\',1)') +
+        tile('👨‍⚕️', tr('doctors'), 'closeSheet();go(\'admin\',0)') +
       '</div>' +
       '<button class="btn btn-quiet" onclick="openSheet(\'settings\');settingsSelect(\'pages\')">▦ الصفحات</button>' +
       '<button class="btn btn-quiet" onclick="openSheet(\'settings\')">⚙️ ' + tr('settings') + '</button>';
@@ -6104,7 +5960,7 @@ function snapStatus(){
         esc(d.lastResult) + '</div>' : '') +
       (d.files || []).map(function(f){
         /* الأسماء كانت بتظهر بالإنجليزي زي ما هي جاية من السيرفر */
-        var nm = ({ debts: tr('debts'), inventory: tr('invAging'), agents: tr('agents') })[f.name] || f.name;
+        var nm = ({ debts: tr('debts'), inventory: tr('invAging') })[f.name] || f.name;
         return row(nm, f.ready ? null : tr('snapMissing'),
                    f.ready ? ltr(f.builtAt) : badge('—', 'warn'));
       }).join('');
@@ -6801,11 +6657,6 @@ function camrPages(r){
   if (r.pages) return r.pages;
   return CAMR_ORDER.map(function(ch){ return (r.cams || []).filter(function(c){ return c.ch === ch; })[0]; }).filter(Boolean);
 }
-function camrFiles(r){
-  var ids = [];
-  camrPages(r).forEach(function(c){ ids.push(c.file); (c.repeats || []).forEach(function(x){ ids.push(x.file); }); });
-  return ids.filter(function(id, i){ return id && ids.indexOf(id) === i; });
-}
 function camReportsOpen(){
   var b = camrSheet('تقارير الكاميرات'); busy(b);
   camrReportsFetch(false).then(function(d){
@@ -7102,14 +6953,6 @@ function srvBadge(){
           : (SRV_NEWER ? 'فيه تحديث جديد للسيرفر — دوس عشان تحدّثه' : 'حدّث السيرفر');
   b.setAttribute('aria-label', b.title);
 }
-function srvBadgeCheck(){
-  if (!storedPin()) return;
-  if (Date.now() - SRV_CHK < 600000){ srvBadge(); return; }
-  api('serverUpdateInfo').then(function(d){
-    if (!d || !d.ok) return;
-    SRV_CHK = Date.now(); SRV_NEWER = !!d.newer; SRV_VER = d.versions; SRV_FULL = d.versions >= 170; srvBadge();
-  }).catch(function(){});
-}
 var SRV_NEWER = false, SRV_FULL = false, SRV_VER = -1;
 function homeCamLatest(force,quiet){
   var owner=storedPin();
@@ -7131,8 +6974,7 @@ function homeCamLatest(force,quiet){
     else box.innerHTML=homeCameraPlaceholder('تعذر تحميل تقييم الكاميرات')+'<button class="btn btn-quiet insight-retry" onclick="homeCamLatest(true)">إعادة المحاولة</button>';
   }).finally(function(){clearTimeout(waiting);});
 }
-var HOME_APPEARANCE_OPEN=false;
-function homeAppearanceToggle(el){HOME_APPEARANCE_OPEN=el.open;}
+var HOME_APPEARANCE_OPEN=false;   /* علامة نهاية لاختبار الكاميرا */
 function appearanceOpenLatestReport(){
   var latest=CameraAssessment.sortReports(CAMR.list || [])[0];if(!latest)return;
   var i=CAMR.list.indexOf(latest);if(i>=0)camReportView(i);
@@ -7166,8 +7008,6 @@ function appearanceIssueHtml(i){
   var refs=(i.frames || []).map(function(f){return 'ك'+f.ch+' · '+CameraAssessment.clock(f.at);}).join('، ');
   return '<div class="appearance-issue status-'+i.status+'"><div><b>'+esc(i.title)+'</b><span class="appearance-state">'+labels[i.status]+'</span></div><p>'+esc(refs || i.reason || 'افتح التقرير لمراجعة الدليل')+'</p></div>';
 }
-function appearanceOpenReport(i){ if(CAMR.list[i])camReportView(i); }
-function appearanceRequestButton(){return '<button class="btn btn-quiet" style="margin-top:10px;width:100%" onclick="appearanceAnalysisRequest()">تجهيز طلب تحليل عبر المحادثة</button>';}
 function appearanceAnalysisRequest(){
   var b=camrSheet('تجهيز طلب تحليل عبر المحادثة');
   var promptText='جهّز أحدث تقرير كاميرات لصيدلية السوسي للفترة المكتملة اللي لسه ماتراجعتش، حسب tools/camera-day-report.md وtools/camera-appearance-kpi.md في مستودع elsousypharmacy-create/pharmacy. العنوان هو الفترة، وقارن بالتقرير السابق وحدّث التقييم في ملف التقرير. حافظ على الليمت والسحب كل 10 دقايق.';
@@ -7192,15 +7032,6 @@ function camSnapNow(pin){
       b.innerHTML = '<div class="cam-chips">' + chips + '</div><div class="cam-note">تم الحفظ ' + d.saved + '/5 الساعة ' + esc(d.time) + (d.small != null ? ' · الصغيرة ' + d.small + '/' + d.saved : '') + ' · اكتبلي «جهّز التقرير» في الشات</div>';
     } else b.innerHTML = '<div class="state err" style="font-size:13px">❌ ' + esc((d && d.error) || 'فشل') + '</div>';
   }).catch(function(){ done(); b.innerHTML = '<div class="cam-note">السيرفر محتاج تحديث الأول</div><button class="btn btn-primary" style="margin-top:8px" onclick="camHomeUpdate()">🔄 حدّث السيرفر وإعادة المحاولة</button>'; });
-}
-function homeSrvUp(){
-  var b = document.getElementById('homeCamSnap'); if (!b) return;
-  b.innerHTML = '<div class="cam-note"><div class="spin" style="display:inline-block;vertical-align:middle;margin-inline-end:6px"></div>بيحدّث السيرفر… حوالي نص دقيقة</div>';
-  api('serverUpdate').then(function(d){
-    if (d && d.pinError){ b.innerHTML = ''; return; }
-    if (d && d.ok){ SRV_NEWER = false; srvBadge(false); }
-    b.innerHTML = d && d.ok ? '<div class="cam-note" style="color:var(--ok)">✅ السيرفر اتحدّث — نسخة ' + esc(d.version) + '</div>' : '<div class="state err" style="font-size:13px">❌ ' + esc((d && d.error) || tr('failed')) + '</div>';
-  }).catch(function(){ b.innerHTML = '<div class="state err">' + tr('failed') + '</div>'; });
 }
 function camHomeUpdate(){
   var b = document.getElementById('homeCamSnap'); b.innerHTML = '<div class="cam-note"><div class="spin" style="display:inline-block;vertical-align:middle;margin-inline-end:6px"></div>بيحدّث السيرفر… حوالي نص دقيقة</div>';
@@ -7598,7 +7429,7 @@ try{ setLang(localStorage.getItem('lang') || 'ar'); }catch(e){ setLang('ar'); }
 })();
 </script>
 <script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}</script>
-<a id="novaHomeAccess" href="nova-monitor.html" aria-label="متابعة NOVA Rx" title="متابعة تطوير NOVA Rx">◈ NOVA Rx</a>
+
 </body>
 </html>
 

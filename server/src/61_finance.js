@@ -242,17 +242,26 @@ function getNewCustomersDetail(params) {
   var R = resolveRange_(params);
   var cutoff = R.from, end = R.to;
 
-  var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues();
+  /* العميل «جديد» مرة واحدة بس: أول يوم اتسجل فيه. السجل كان فيه نفس العميل
+     متكرر مئات المرات (14,556 صف في ديسمبر لـ 76 عميل)، فبناخد أول ظهور لكل رقم. */
+  var first = {};
+  newCustLogRows_(sheet).forEach(function(r) {
+    if (!r.day || r.key.length < 3) return;
+    var f = first[r.key];
+    if (!f || r.day < f.day) first[r.key] = r;
+  });
   var out = [];
-  data.forEach(function(r) {
-    var rDate = r[0] instanceof Date ? Utilities.formatDate(r[0], 'Africa/Cairo', 'yyyy-MM-dd') : String(r[0]).substring(0,10);
-    if (rDate < cutoff || rDate > end) return;
-    var empName = resolveEmpName(r[1]);
+  Object.keys(first).forEach(function(k) {
+    var r = first[k], phone = r.phone;
+    if (r.day < cutoff || r.day > end) return;
+    var empName = resolveEmpName(r.emp);
     if (params.employee && empName !== params.employee) return;
-    out.push({ date: rDate, employee: empName, name: r[2], phone: String(r[3]) });
+    out.push({ date: r.day, employee: empName, name: r.name, phone: phone });
   });
   out.sort(function(a,b){ return b.date.localeCompare(a.date); });
-  return { customers: out };
+  var res = { customers: out };
+  try { var c = PropertiesService.getScriptProperties().getProperty('NEWCUST_DEDUP_V1'); if (c) { c = JSON.parse(c); res.cleanup = { at: c.at, before: c.before, after: c.after }; } } catch (e) {}
+  return res;
 }
 
 function getProfitLossData(params) {

@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
-const source=html.slice(html.indexOf('var HOME_MR ='),html.indexOf('function heroSelect('));
+const source=html.slice(html.indexOf('var HOME_MR ='),html.indexOf('function heroDots('));
 let count=0;function test(name,fn){fn();console.log('OK',name);count++;}
 class Store{constructor(){this.map=new Map()}getItem(k){return this.map.get(k)||null}setItem(k,v){this.map.set(k,String(v))}removeItem(k){this.map.delete(k)}key(i){return [...this.map.keys()][i]}get length(){return this.map.size}}
 function setup(storage=new Store()){

@@ -229,7 +229,7 @@ function recordDailyStats_() {
   }
   upsert(prev, t.misc_yesterday || 0, t.purch_yesterday || 0, 'أمس');
   upsert(day,  t.misc_today || 0,     t.purch_today || 0,     'النهاردة');
-  fxClearCache_('fx_exp_all');
+  fxClearCache_('fx_exp_all2');
   return { ok: true, day: day, written: written, misc_today: t.misc_today, misc_yesterday: t.misc_yesterday };
 }
 
@@ -254,9 +254,12 @@ function readLedger_() {
    فروق وهمية. المتنوعة هي اللي بتدخل في حساب الربح الصافي. */
 function applyLedger_(items, ledger) {
   var sums = {};
+  /* إجمالي «المتنوعة» في إحصائيات النظام فيه المرتبات كمان (10 ديسمبر 2026: 28,920 = 420 متنوعة + 28,500 مرتبات)،
+     فبنقارنه بكل المصروفات المفصّلة ما عدا المشتريات والإيراد — وإلا المرتبات بتتحسب مرتين كـ«فرق غير مفصّل». */
   items.forEach(function (e) {
     if (e.isIncome) return;
-    if (expKind_(e.category) !== 'misc') return;
+    if (expKind_(e.category) === 'purch') return;
+    if (String(e.category || '').indexOf('ايراد') === 0) return;
     sums[e.date] = (sums[e.date] || 0) + e.amount;
   });
   var extra = [];
@@ -369,7 +372,7 @@ function syncExpensesFromBackup_(force) {
   P.setProperty('exp_bk_sig', sig);
   P.setProperty('exp_bk_last', JSON.stringify({ at: Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd HH:mm'),
     file: newest.getName(), rows: items.length, added: added }));
-  fxClearCache_('fx_exp_all');
+  fxClearCache_('fx_exp_all2');
   return { ok: true, file: newest.getName(), rows: items.length, added: added,
            lastDate: items.reduce(function (m, x) { return x.date > m ? x.date : m; }, '') };
 }
@@ -385,7 +388,7 @@ function ensureExpenseBackupTrigger_() {
 
 /* المصدر الموحّد: الملف الحي + الأرشيف الدائم + الشيتات القديمة + السجل اليومي */
 function allExpenses_() {
-  var hit = fxCacheGet_('fx_exp_all');
+  var hit = fxCacheGet_('fx_exp_all2');
   if (hit) return hit;
   /* أول مرة: نركّب التحديث التلقائي كل ساعتين ونسحب من الباك أب على طول */
   try { if (ensureExpenseBackupTrigger_()) syncExpensesFromBackup_(true); } catch (e) { Logger.log('exp backup: ' + e.message); }
@@ -440,7 +443,7 @@ function allExpenses_() {
                     - new Date(latest)) / 86400000)
       : null
   };
-  fxCachePut_('fx_exp_all', out, 600);
+  fxCachePut_('fx_exp_all2', out, 600);
   return out;
 }
 
@@ -468,7 +471,7 @@ function backfillExpenseArchive() {
     });
     var bk = null;
     try { ensureExpenseBackupTrigger_(); bk = syncExpensesFromBackup_(true); } catch (eb) { bk = { ok: false, error: eb.message }; }
-    fxClearCache_('fx_exp_all');
+    fxClearCache_('fx_exp_all2');
     return { ok: true, versions: list.length, read: read, added: added + ((bk && bk.added) || 0), errors: errors.slice(0, 3), backup: bk };
   } catch (e3) {
     return { ok: false, error: e3.message };

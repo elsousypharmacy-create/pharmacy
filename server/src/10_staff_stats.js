@@ -66,6 +66,44 @@ function parseValues(str) {
   return vals;
 }
 
+/* تاريخ صف في «سجل العملاء الجدد»: الخلية ممكن تبقى نص أو تاريخ الشيت حوّله بتوقيت الشيت نفسه.
+   زمان كنا بنقراه بتوقيت القاهرة بس، فلو توقيت الشيت مختلف اليوم بيطلع غلط، والتأكد من التكرار
+   بيفشل وكل تشغيلة (كل دقيقة) بتضيف نفس العميل تاني (7–22 ديسمبر 2026: 14,556 صف لـ 76 عميل).
+   بنرجّع كل القراءات الممكنة، والأولى هي الأدق. */
+function newCustDays_(v, disp, tz) {
+  var out = [], d = String(disp || '').trim(), m;
+  if ((m = d.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) out.push(m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2));
+  else if ((m = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))) {
+    var a = +m[1], b = +m[2];
+    if (b <= 12) out.push(m[3] + '-' + ('0' + b).slice(-2) + '-' + ('0' + a).slice(-2));
+    if (a <= 12 && a !== b) out.push(m[3] + '-' + ('0' + a).slice(-2) + '-' + ('0' + b).slice(-2));
+  }
+  if (v instanceof Date) {
+    if (tz) out.push(Utilities.formatDate(v, tz, 'yyyy-MM-dd'));
+    out.push(Utilities.formatDate(v, 'Africa/Cairo', 'yyyy-MM-dd'));
+  } else if (v != null && v !== '') {
+    var t = String(v).substring(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) out.push(t);
+  }
+  return out.filter(function(x, i){ return out.indexOf(x) === i; });
+}
+
+/* الشيت بيحوّل 010… لرقم 10… — المقارنة بالأرقام بس ومن غير الصفر اللي على الشمال */
+function newCustPhoneKey_(p) { return String(p == null ? '' : p).replace(/\D/g, '').replace(/^0+/, ''); }
+
+function newCustLogRows_(sheet) {
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+  var tz = '';
+  try { tz = sheet.getParent().getSpreadsheetTimeZone(); } catch (e) {}
+  var rng = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4);
+  var vals = rng.getValues(), disp = rng.getDisplayValues();
+  return vals.map(function(r, i) {
+    var days = newCustDays_(r[0], disp[i][0], tz);
+    var phone = String(r[3] == null ? '' : r[3]).trim();
+    return { days: days, day: days[0] || '', emp: r[1], name: r[2], phone: phone, key: newCustPhoneKey_(phone), raw: r };
+  });
+}
+
 function logNewCustomers(stats, today) {
   const ss = SpreadsheetApp.openById(STAFF_SHEET_ID);
   let sheet = ss.getSheetByName('سجل العملاء الجدد');
@@ -74,21 +112,18 @@ function logNewCustomers(stats, today) {
     sheet.appendRow(['التاريخ', 'الموظف', 'اسم العميل', 'رقم التليفون']);
   }
 
+  /* العميل الجديد بيتكتب مرة واحدة في اليوم، مهما اتعاد تحليل ملف اليوم */
   const existing = new Set();
-  if (sheet.getLastRow() > 1) {
-    const existingData = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues();
-    existingData.forEach(function(r) {
-      const rDate = r[0] instanceof Date ? Utilities.formatDate(r[0], 'Africa/Cairo', 'yyyy-MM-dd') : String(r[0]).substring(0,10);
-      existing.add(rDate + '_' + r[3]);
-    });
-  }
+  newCustLogRows_(sheet).forEach(function(r) {
+    r.days.forEach(function(d){ existing.add(d + '_' + r.key); });
+  });
 
   const rows = [];
   for (let emp in stats) {
     const s = stats[emp];
     if (!s.new_customers || s.new_customers.size === 0) continue;
     for (let phone of s.new_customers) {
-      const dedupKey = today + '_' + phone;
+      const dedupKey = today + '_' + newCustPhoneKey_(phone);
       if (existing.has(dedupKey)) continue;
       existing.add(dedupKey);
       const name = (s.phoneNames && s.phoneNames[phone]) ? s.phoneNames[phone] : 'غير معروف';
@@ -96,8 +131,42 @@ function logNewCustomers(stats, today) {
     }
   }
   if (rows.length > 0) {
-    sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
+    const at = sheet.getLastRow() + 1;
+    sheet.getRange(at, 1, rows.length, 1).setNumberFormat('@');   /* التاريخ يفضل نص زي ما اتكتب */
+    sheet.getRange(at, 1, rows.length, 4).setValues(rows);
   }
+}
+
+/* تنضيف مرة واحدة لصفوف «سجل العملاء الجدد» المكررة.
+   بياخد نسخة كاملة من ملف الشيت الأول ويتأكد إنها اتعملت، وبعدين يسيب أول صف لكل عميل في كل يوم.
+   بيشتغل بالليل (2–7 الصبح بتوقيت القاهرة، الصيدلية قافلة) من جوه checkStaffOrders تحت نفس القفل.
+   النتيجة بتتسجل في NEWCUST_DEDUP_V1 وبتظهر في getNewCustomersDetail. */
+function newCustLogCleanupOnce_() {
+  var P = PropertiesService.getScriptProperties();
+  if (P.getProperty('NEWCUST_DEDUP_V1')) return null;
+  var hour = +Utilities.formatDate(new Date(), 'Africa/Cairo', 'H');
+  if (hour < 2 || hour >= 7) return null;
+  var ss = SpreadsheetApp.openById(STAFF_SHEET_ID), sheet = ss.getSheetByName('سجل العملاء الجدد');
+  if (!sheet || sheet.getLastRow() <= 1) { P.setProperty('NEWCUST_DEDUP_V1', JSON.stringify({ at: new Date().toISOString(), before: 0, after: 0 })); return null; }
+  var rows = newCustLogRows_(sheet), before = rows.length;
+  var stamp = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd HH:mm');
+  var copy = DriveApp.getFileById(STAFF_SHEET_ID).makeCopy('نسخة قبل تنضيف سجل العملاء الجدد — ' + stamp);
+  var check = SpreadsheetApp.openById(copy.getId()).getSheetByName('سجل العملاء الجدد');
+  if (!check || check.getLastRow() - 1 !== before) throw new Error('newcust backup check failed');
+  var seen = {}, keep = [];
+  rows.forEach(function(r) {
+    var k = (r.day || String(r.raw[0])) + '_' + (r.key || r.phone);
+    if (seen[k]) return; seen[k] = 1;
+    keep.push([r.day || r.raw[0], r.raw[1], r.raw[2], r.raw[3]]);
+  });
+  sheet.getRange(2, 1, before, 4).clearContent();
+  if (keep.length) {
+    sheet.getRange(2, 1, keep.length, 1).setNumberFormat('@');
+    sheet.getRange(2, 1, keep.length, 4).setValues(keep);
+  }
+  var res = { at: stamp, before: before, after: keep.length, backupId: copy.getId() };
+  P.setProperty('NEWCUST_DEDUP_V1', JSON.stringify(res));
+  return res;
 }
 
 function getMonthDebtsSummary(monthKey) {
@@ -363,6 +432,7 @@ function checkStaffOrders() {
     props.setProperty('lastLiveRunAt', Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd HH:mm:ss'));
     const folder = DriveApp.getFolderById(SALES_FOLDER);
     const today = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
+    try { newCustLogCleanupOnce_(); } catch (eC) { Logger.log('newcust cleanup: ' + eC.message); }
 
     let salesContent = '';
     const salesFiles = folder.getFilesByName('sales' + today + '.txt');

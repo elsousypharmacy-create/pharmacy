@@ -1232,7 +1232,7 @@ function logErr(e){
 /* 🔒 الأوامر الحساسة بتاخد الرقم السري (بيتطلب مرة ويتحفظ على الجهاز ده) */
 var ADMIN_ACTIONS = { aiTest: 1, botSetRelay: 1, backupProbe: 1, cleanBackups: 1, cleanBackupsAuto: 1, purgeTrashedBackups: 1, aiDose: 1, serverUpdate: 1, setAutoUpdate: 1, ensureTriggers: 1,
                       getBotChats: 1, getBotChat: 1, getWhatsAppKpis: 1, botReply: 1, botHold: 1, botDone: 1, waInfo: 1, waSubscribe: 1, botPhoto: 1, camInfo: 1, camAutoOn: 1, camVideoTest: 1, camRecordSample: 1, camReports: 1, camFrame: 1, camFrames: 1,
-                      setBalanceInputs: 1, setBalanceBase: 1, gemStatus: 1, gemRunNow: 1 };
+                      setBalanceInputs: 1, setBalanceBase: 1, gemStatus: 1, gemRunNow: 1, callsCodeStatus: 1, setCallsCode: 1 };
 function normPin(p){ return String(p == null ? '' : p).replace(/[\u0660-\u0669]/g, function(c){ return String(c.charCodeAt(0) - 0x660); }).replace(/[\u06F0-\u06F9]/g, function(c){ return String(c.charCodeAt(0) - 0x6F0); }).trim(); }
 /* الرقم السري بيتكتب في خانة جوه الصفحة (pin-box.js) بدل نافذة prompt() اللي مبتظهرش في متصفح تطبيق Claude */
 function adminPin(){ return storedPin(); }
@@ -5983,6 +5983,7 @@ function settingsSaved(keys){String(keys).split(',').forEach(function(k){delete 
 function settingsLoad(key,force){
   function once(name,fn){if(SETTINGS.loaded[name] && !force)return;SETTINGS.loaded[name]=true;fn();}
   if(key==='bot' || key==='delivery' || key==='security')once('botSettings',loadBotSet);
+  if(key==='security')once('callsCode',loadCallsCode);
   if(key==='ai')once('ai',function(){loadAiCfg();loadAiUsage();});
   if(key==='camera')once('camera',loadCam);
   if(key==='server')once('server',function(){loadSrvUp();snapStatus();gemStatus();});
@@ -6045,7 +6046,9 @@ function openSheet(kind){
       grp('🛵', 'التوصيل', 'الرسوم · المناطق · المواعيد · المسافة',
         '<div id="botset"><div class="state"><div class="spin"></div></div></div>') +
       grp('🔒', 'قفل اللوحة', 'الرقم السري للمبيعات والعملاء والديون',
-        '<div id="botlock"><div class="state"><div class="spin"></div></div></div>') +
+        '<div id="botlock"><div class="state"><div class="spin"></div></div></div>' +
+        '<div class="group-title">👥 كود الموظفين لصفحة المتابعة</div>' +
+        '<div id="callsxbox"><div class="state"><div class="spin"></div></div></div>') +
       grp('🔄', 'السيرفر والتنبيهات', 'حدّث السيرفر · فعّل التنبيهات · تحديث البيانات',
         '<div class="group-title">تحديث السيرفر</div>' +
         '<div id="srvup"><div class="state"><div class="spin"></div></div></div>' +
@@ -7297,6 +7300,31 @@ function runSrvUp(){
 }
 /* إعدادات البوت: رسوم التوصيل، المواعيد، أقصى مسافة، قفل اللوحة */
 var BOT_SET = null;
+/* 👥 كود الموظفين لصفحة المتابعة (الديون والمخزون فيها). السيرفر بيخزن بصمة الكود بس. */
+function loadCallsCode(){
+  var box = document.getElementById('callsxbox'); if (!box) return;
+  api('callsCodeStatus').then(drawCallsCode).catch(function(e){ logErr(e); box.innerHTML = '<div class="state err">تعذر تحميل الحالة — دوس «حدّث السيرفر» الأول لو لسه ما اتحدثش</div>'; });
+}
+function drawCallsCode(d){
+  var box = document.getElementById('callsxbox'); if (!box) return;
+  if (!d || !d.ok){ box.innerHTML = '<div class="state err">' + esc((d && d.error) || tr('failed')) + '</div>'; return; }
+  box.innerHTML =
+    row('الكود', d.codeSet ? 'الموظفين بيكتبوه مرة على موبايلهم' : 'لسه متحددش — أقسام الديون والمخزون مقفولة', badge(d.codeSet ? 'متحدد' : 'مش متحدد', d.codeSet ? 'ok' : 'warn')) +
+    '<small style="color:var(--ink-2)">' + (d.codeSet ? 'كود جديد (سيبه فاضي لو مش هتغيّره)' : 'اختار كود للموظفين (4 حروف أو أرقام على الأقل)') + '</small>' +
+    aiInp('cxCode', 'الكود', 'text') +
+    '<small style="color:var(--ink-2)">«خلي بالك»: الصنف يبقى غالي لو العلبة تكلفتها فوق (جنيه)</small>' + aiInp('cxUnit', '300', 'number', String(d.unit)) +
+    '<small style="color:var(--ink-2)">ويظهر لو متباعش من (يوم)</small>' + aiInp('cxDays', '45', 'number', String(d.days)) +
+    '<button class="btn btn-primary" onclick="saveCallsCode()">احفظ</button>' +
+    '<div class="state" style="font-size:12px;text-align:start">صفحة المتابعة: <a href="calls.html" target="_blank" rel="noopener">calls.html</a> — أقسام الديون والمخزون و«أدائي» بتطلب الكود ده.</div>';
+  var c = document.getElementById('cxCode'); if (c){ c.dir = 'ltr'; c.autocomplete = 'off'; }
+}
+function saveCallsCode(){
+  var v = function(id){ return ((document.getElementById(id) || {}).value || '').trim(); };
+  api('setCallsCode', { code: v('cxCode'), unit: v('cxUnit'), days: v('cxDays') }).then(function(d){
+    if (d && d.ok){ drawCallsCode(d); toast('✓ تم الحفظ'); }
+    else toast((d && d.error) || tr('failed'));
+  }).catch(function(e){ logErr(e); toast(tr('failed')); });
+}
 function loadBotSet(){
   api('getBotSettings').then(function(d){if(!d || !d.ok)throw new Error('settings');BOT_SET=d;drawBotSet();showBotPauseBanner(!!d.paused);})
     .catch(function(){['botset','botpause','botlock'].forEach(function(id){var b=document.getElementById(id);if(b)b.innerHTML='<div class="state err">تعذر تحميل الحالة؛ استخدم تحديث الحالة</div>';});});

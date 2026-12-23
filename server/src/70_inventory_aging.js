@@ -138,7 +138,9 @@ function getInventoryAging_uncached() {
 
       // 🆕 رصيد سالب = خطأ جرد أو بيع من غير إدخال — لازم يتصلّح
       if (stock < 0) {
+        var negSold = invParseDate_(row[STOCK_COL.lastselleddate], tz);
         negativeList.push({
+          days: negSold ? Math.floor((today - negSold) / 86400000) : null,   /* من آخر بيع — لصفحة المتابعة */
           name: invCleanName_(row[STOCK_COL.namear]) || invCleanName_(row[STOCK_COL.nameen]) || 'صنف غير مسمى',
           stock: invRound_(stock, 2),
           cost: invRound_(cost, 2),

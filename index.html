@@ -7307,7 +7307,11 @@ function loadCallsCode(){
 }
 function drawCallsCode(d){
   var box = document.getElementById('callsxbox'); if (!box) return;
-  if (!d || !d.ok){ box.innerHTML = '<div class="state err">' + esc((d && d.error) || tr('failed')) + '</div>'; return; }
+  if (!d || !d.ok){
+    var why = d && d.pinError ? 'محتاج الرقم السري عشان يظهر' : ((d && d.error) || tr('failed'));
+    box.innerHTML = '<div class="state err">' + esc(why) + '</div><button class="btn btn-quiet" onclick="loadCallsCode()">اعرض كود الموظفين</button>';
+    return;
+  }
   box.innerHTML =
     row('الكود', d.codeSet ? 'الموظفين بيكتبوه مرة على موبايلهم' : 'لسه متحددش — أقسام الديون والمخزون مقفولة', badge(d.codeSet ? 'متحدد' : 'مش متحدد', d.codeSet ? 'ok' : 'warn')) +
     '<small style="color:var(--ink-2)">' + (d.codeSet ? 'كود جديد (سيبه فاضي لو مش هتغيّره)' : 'اختار كود للموظفين (4 حروف أو أرقام على الأقل)') + '</small>' +

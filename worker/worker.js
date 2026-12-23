@@ -352,7 +352,7 @@ export default {
       const action = u.searchParams.get('action');
       if (action === 'ping') {
         const f = await feedLoad(env).catch(() => null);
-        return out(JSON.stringify({ ok: true, fast: true, db: !!env.DB, mem: MEM.size, v: 5, feed: !!env.FEED_TOKEN, feedAge: f ? Math.round((Date.now() - f.at) / 1000) : null }));
+        return out(JSON.stringify({ ok: true, fast: true, db: !!env.DB, mem: MEM.size, v: 6, feed: !!env.FEED_TOKEN, feedAge: f ? Math.round((Date.now() - f.at) / 1000) : null }));
       }
       try {
         if (action === 'callsSet') return await callsSet(u, env);

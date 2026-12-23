@@ -216,6 +216,7 @@ function doPost(e) {
 
     /* ⚡ الـ Worker السريع: سحب أرقام الرئيسية بمفتاحه، وتسجيل المفتاح بالرقم السري الصح بس */
     if (data.action === 'workerFeed') return jsonResponseStaff(workerFeed_(data));
+    if (data.action === 'workerFeedX') return jsonResponseStaff(workerFeedX_(data));
     if (data.action === 'workerFeedSetToken') return jsonResponseStaff(adminPinOk_(data.pin) ? workerFeedSetToken_(data) : { ok: false, pinError: true, error: 'الرقم السري غلط' });
     if (data.action === 'novaWhatsAppBridge') return jsonResponseStaff(novaWaBridge_(data));
     if (data.action === 'museWhatsAppBridge') return jsonResponseStaff(museWaBridge_(data));

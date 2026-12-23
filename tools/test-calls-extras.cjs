@@ -81,4 +81,10 @@ r = ctx.callsExtras_({ code: 'sousi-2026' });
 assert.strictEqual(r.wait, true, 'بعد 15 غلط حتى الكود الصح بيستنى');
 ctx.setCallsCode_({});   /* حفظ من الإعدادات بيفك القفل */
 assert.strictEqual(ctx.callsExtras_({ code: 'sousi-2026' }).ok, true);
+/* 7) نسخة الـ Worker: نفس الداتا + «أدائي» لكل موظف سجّل في آخر 30 يوم + بصمة الكود (مش الكود) */
+const fd = J(ctx.callsxFeed_());
+assert.strictEqual(fd.codeHash, crypto.createHash('sha256').update('callscode|sousi-2026').digest('hex'));
+assert.deepStrictEqual(Object.keys(fd.mineBy).sort(), ['حماده', 'سارة'].sort());
+assert.strictEqual(fd.mineBy['حماده'].d30.back, 2); assert.strictEqual(fd.mineBy['حماده'].target, 30);
+assert.strictEqual(fd.debts.count, 2); assert.ok(!JSON.stringify(fd).includes('sousi-2026'));
 console.log('calls extras: all tests passed');

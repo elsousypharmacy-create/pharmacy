@@ -11,7 +11,7 @@ const TTL = {
   getHomeBundle: 60, getStaffKPI: 60, getSystemDailyTotals: 60, getMonthTotalsRaw: 120,
   getBotChats: 20, getShortages: 120, getStaffHub: 60, getExpensesData: 120, getSMSLogFast: 120,
   getCustomers: 300, getNewCustomersDetail: 300, getHistory: 300, getDebtsData: 300,
-  getProfitLoss: 300, getInventoryAging: 600
+  getProfitLoss: 300, getInventoryAging: 600, getBalanceSheet: 300, getCustomerVisits: 300
 };
 const MAX_STALE = { callsGet: 600 };          /* أقصى عمر للقديم قبل ما نستنى Google */
 const MAX_STALE_DEF = 6 * 3600;
@@ -159,6 +159,77 @@ async function feedPull(env, force) {
   FEED = { at: now, pinMac: j.pinMac || '', data, loaded: now };
   return { ok: true, keys: Object.keys(data) };
 }
+
+/* ⚡ تغذية باقي الشاشات (FEED X — 2026-12-23، أحمد: «ابدأ»): نفس فكرة تغذية الرئيسية لشاشات تانية بتستنى Google.
+   الـ cron بيسحب شاشة واحدة كل دقيقة (الأقدم الأول): كل 5 دقايق للشاشة لو حد فتح الداشبورد أو صفحة المتابعة
+   في آخر 20 دقيقة، وكل 25 دقيقة غير كده. القراية منها بنفس بصمة الرقم السري (feedPinOk)، ومن غير أي باراميتر
+   غير اللي هنا بالظبط، وأقدم من 30 دقيقة مبتتستخدمش. صفحة المتابعة (callsExtras) بتتشيّك ببصمة كود الموظفين،
+   ولو الكود مش مطابق الطلب بيروح Google (هو اللي بيعدّ المحاولات الغلط). الإعدادات مش هنا عن قصد. */
+const FEEDX = { getDebtsData: '', getInventoryAging: '', callsReport: '', getCustomers: '', getSystemDailyTotals: '', getBalanceSheet: '',
+  getNewCustomersDetail: 'range=month', getCustomerVisits: 'days=90', getSMSLogFast: 'days=30', callsExtras: '' };
+const FEEDX_ACTIVE_MS = 5 * 60000, FEEDX_IDLE_MS = 25 * 60000, FEEDX_MAX_AGE = 30 * 60000;
+function feedxParams(u) { const p = new URLSearchParams(u.search); ['action', 'pin', '_ts'].forEach(k => p.delete(k)); p.sort(); return p.toString(); }
+function withAge(body, age) { return age > FEED_FRESH_MS && body.charAt(0) === '{' ? '{"_stale":1,"_age":' + Math.round(age / 1000) + ',' + body.slice(1) : body; }
+async function feedxRead(u, env, ctx, action) {
+  if (FEEDX[action] === undefined || action === 'callsExtras' || !env.FEED_TOKEN || !env.DB) return null;
+  if (feedxParams(u) !== FEEDX[action]) return null;
+  feedMarkSeen(env, ctx);
+  if (await feedPinOk(env, u.searchParams.get('pin') || '') !== true) return null;
+  const row = await sGet(env, 'feedx:' + action);
+  if (!row) return null;
+  const age = Date.now() - row.at;
+  if (age > FEEDX_MAX_AGE) return null;
+  return out(withAge(row.body, age), { 'x-cache': 'feedx' });
+}
+async function sha256hex(s) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+const MINE_EMPTY = by => ({ name: by, today: { n: 0, done: 0, noanswer: 0, later: 0, wrong: 0 }, d30: { done: 0, back: 0, outs: { back: 0, order: 0, upset: 0, noneed: 0, none: 0 }, wa: 0 }, rank: null, staffToday: 0 });
+async function callsExtras(u, env, ctx) {
+  const code = (u.searchParams.get('code') || '').trim(), by = (u.searchParams.get('by') || '').trim();
+  if (env.DB) {
+    feedMarkSeen(env, ctx);
+    const row = code ? await sGet(env, 'feedx:callsExtras') : null;
+    if (row && Date.now() - row.at < FEEDX_MAX_AGE) {
+      let j = null; try { j = JSON.parse(row.body); } catch (e) {}
+      if (j && j.codeHash && sameStr(await sha256hex('callscode|' + code), j.codeHash)) {
+        const mine = (j.mineBy && j.mineBy[by]) || MINE_EMPTY(by); mine.target = mine.target || j.target;
+        return out(JSON.stringify({ ok: true, at: j.at || row.at, debts: j.debts, stock: j.stock, mine, fast: 1 }), { 'x-cache': 'feedx' });
+      }
+    }
+  }
+  return out(await gas(gasQs(u)), { 'x-cache': 'miss' });
+}
+/* السحبة: شاشة واحدة في كل دقيقة */
+async function feedxPull(env) {
+  if (!env.FEED_TOKEN || !env.DB) return { skipped: 'no token/db' };
+  const now = Date.now(), last = {};
+  let seenAt = 0;
+  try {
+    /* feedx:<شاشة> = آخر نسخة نجحت، feedxtry:<شاشة> = آخر محاولة (عشان شاشة بتفشل ما توقفش الباقي) */
+    const rs = await env.DB.prepare("SELECT k, at FROM c WHERE k = 'feed:seen' OR k LIKE 'feedx%'").all();
+    (rs.results || []).forEach(r => {
+      if (r.k === 'feed:seen') { seenAt = r.at; return; }
+      const a = r.k.slice(r.k.indexOf(':') + 1);
+      last[a] = Math.max(last[a] || 0, r.at || 0);
+    });
+  } catch (e) {}
+  const every = now - seenAt < FEED_ACTIVE_MS ? FEEDX_ACTIVE_MS : FEEDX_IDLE_MS;
+  const due = Object.keys(FEEDX).filter(a => now - (last[a] || 0) >= every).sort((a, b) => (last[a] || 0) - (last[b] || 0));
+  if (!due.length) return { skipped: 'fresh' };
+  const which = due[0];
+  await env.DB.prepare("INSERT INTO c (k, body, at, ref) VALUES (?, '', ?, 0) ON CONFLICT(k) DO UPDATE SET at = excluded.at").bind('feedxtry:' + which, now).run();
+  const r = await fetch(GAS_URL, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'workerFeedX', token: env.FEED_TOKEN, which }), redirect: 'follow' });
+  let j; try { j = JSON.parse(await r.text()); } catch (e) { return { error: 'bad answer', which }; }
+  if (!j || !j.ok) return { error: (j && j.error) || 'failed', which };
+  const body = which === 'callsExtras' ? JSON.stringify(j.data || {}) : String(j.body || '');
+  if (which === 'callsExtras' ? !(j.data && j.data.codeHash) : !goodBody(body)) return { error: 'not usable', which };
+  await put(env, 'feedx:' + which, body, now);
+  return { ok: true, which };
+}
+
 /* التسجيل: أول ما Google يأكد رقم سري صح، والتغذية مش شغالة، نبعت المفتاح لـ Google مع الرقم ده */
 async function feedRegister(env, pin) {
   const r = await fetch(GAS_URL, { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -203,7 +274,7 @@ async function read(u, env, ctx, action) {
   if(action!=='callsGet' && action!=='callsList' && action!=='getShortages'){
     var pin=u.searchParams.get('pin')||'';
     if(!pin)return out(JSON.stringify({ok:false,lockError:true,error:'سجّل الدخول لعرض البيانات'}));
-    const fed = await feedRead(u, env, ctx, action);
+    const fed = (await feedRead(u, env, ctx, action)) || (await feedxRead(u, env, ctx, action));
     if (fed) return fed;
     var bad=await authOk(pin, ctx, env);
     if(bad)return out(JSON.stringify(bad));
@@ -270,6 +341,7 @@ async function callsHold(u, env) {
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(feedPull(env, false).then(r => { if (r && r.error) console.log('feed: ' + r.error); }).catch(e => console.log('feed failed: ' + e.message)));
+    ctx.waitUntil(feedxPull(env).then(r => { if (r && r.error) console.log('feedx ' + r.which + ': ' + r.error); }).catch(e => console.log('feedx failed: ' + e.message)));
   },
   async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
@@ -285,6 +357,7 @@ export default {
       try {
         if (action === 'callsSet') return await callsSet(u, env);
         if (action === 'callsHold') return await callsHold(u, env);
+        if (action === 'callsExtras') return await callsExtras(u, env, ctx);
         if (action && TTL[action]) return await read(u, env, ctx, action);
       } catch (e) {
         return out(JSON.stringify({ ok: false, proxyError: true, error: 'السيرفر السريع مش متاح' }), null, 502);

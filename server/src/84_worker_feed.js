@@ -41,3 +41,28 @@ function workerFeed_(d) {
   } catch (e) { out.data.getMonthTotalsRaw = { ok: false, error: String(e.message || e) }; }
   return out;
 }
+
+/* ⚡ تغذية باقي الشاشات (FEED X): الـ Worker بيسحب شاشة واحدة كل دقيقة (الأقدم الأول) ويحفظها عنده،
+   فالشاشات دي بتفتح من Cloudflare على طول. نفس اللي doGet بيرجّعه بالظبط (بالرقم السري المتسجل هنا).
+   القايمة مقفولة: قراية بس، ومن غير أي باراميتر غير اللي هنا. الإعدادات مش منها عن قصد (لازم تبقى طازة). */
+var WORKER_FEEDX_ = {
+  getDebtsData: {}, getInventoryAging: {}, callsReport: {}, getCustomers: {}, getSystemDailyTotals: {}, getBalanceSheet: {},
+  getNewCustomersDetail: { range: 'month' }, getCustomerVisits: { days: '90' }, getSMSLogFast: { days: '30' }
+};
+function workerFeedX_(d) {
+  var tok = workerFeedToken_();
+  if (tok.length < 32 || !workerFeedSame_(d && d.token, tok)) return { ok: false, error: 'unauthorized' };
+  var which = String((d && d.which) || '');
+  if (which === 'callsExtras') {
+    try { return { ok: true, at: Date.now(), which: which, data: callsxFeed_() }; }
+    catch (e) { return { ok: false, error: String(e.message || e) }; }
+  }
+  var params = WORKER_FEEDX_[which];
+  if (!params) return { ok: false, error: 'not allowed' };
+  var pin = String(PropertiesService.getScriptProperties().getProperty('ADMIN_PIN') || '');
+  if (!pin) return { ok: false, error: 'no pin' };
+  var p = { action: which, pin: pin };
+  Object.keys(params).forEach(function (k) { p[k] = params[k]; });
+  try { return { ok: true, at: Date.now(), which: which, body: doGet({ parameter: p }).getContent() }; }
+  catch (e2) { return { ok: false, error: String(e2.message || e2) }; }
+}

@@ -763,7 +763,10 @@ async function loadX(force){
   XS.loading = true; if(S.sec !== 'calls') renderX();
   try{
     const qs = '?'+new URLSearchParams({action:'callsExtras', code, by:staffName(), _ts:Date.now()});
-    const j = await (await fetch(API+qs, {cache:'no-store'})).json();
+    /* Cloudflare الأول (نسخة بتتحدّث لوحدها كل كام دقيقة)، ولو مش متاحة Google على طول */
+    let j = null;
+    try{ const r = await fetch(FAST+qs, {cache:'no-store'}); if(r.ok) j = await r.json(); if(j && (j.proxyError || typeof j.ok !== 'boolean')) j = null; }catch(e){ j = null; }
+    if(!j) j = await (await fetch(API+qs, {cache:'no-store'})).json();
     if(j.ok){ XS.data = j; XS.at = Date.now(); XS.need = false; XS.missing = false; XS.err = ''; XS.idx = X.debtIndex(j.debts); }
     else if(j.codeMissing){ XS.missing = true; XS.data = null; XS.idx = {}; }
     else if(j.codeError){

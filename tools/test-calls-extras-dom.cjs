@@ -90,7 +90,7 @@ const submit = () => $('#xmain form').dispatchEvent(new w.Event('submit', {cance
   secBtn('المخزون').click(); await sleep(50);
   $$('#xmain .lnk').find(b => b.textContent === 'تغيير الكود').click();
   assert.equal(w.localStorage.getItem('calls-code'), null); assert.ok($('#xcode'));
-  assert.ok(!workerHits.includes('callsExtras'), 'extras goes straight to Apps Script, not the cache worker');
+  assert.ok(workerHits.includes('callsExtras'), 'extras tries Cloudflare first, then Apps Script');
   assert.deepEqual(errors, []);
   console.log('jsdom calls extras: all checks passed', {extrasCalls});
   process.exit(0);

@@ -136,10 +136,9 @@ function callsxMine_(name, calls, rep, now, todayStr, fmtDay) {
   return out;
 }
 
-/* ═══ الأكشن: callsExtras&code=…&by=… ═══ */
-function callsExtras_(p) {
-  var bad = callsxCheck_(p.code); if (bad) return bad;
-  var cfg = callsxCfg_(), data = fxCacheGet_('fx_callsx');
+/* الديون والمخزون (كاش 5 دقايق) — نفس الداتا للصفحة وللـ Worker */
+function callsxData_(cfg) {
+  var data = fxCacheGet_('fx_callsx');
   if (!data || data.unit !== cfg.unit || data.days !== cfg.days) {
     var debts = null, inv = null;
     try { debts = getDebtsSnap(); } catch (e1) { debts = { ok: false, error: e1.message }; }
@@ -147,14 +146,35 @@ function callsExtras_(p) {
     data = { unit: cfg.unit, days: cfg.days, at: Date.now(), debts: callsxDebts_(debts), stock: callsxStock_(inv, cfg) };
     if (data.debts.ok || data.stock.ok) fxCachePut_('fx_callsx', data, 300);
   }
-  var mine = null;
+  return data;
+}
+function callsxReport_() {
+  var rep = fxCacheGet_('fx_callsrep');
+  if (!rep) { rep = callsReport_(); if (rep && rep.ok) fxCachePut_('fx_callsrep', rep, 180); }
+  return rep;
+}
+function callsxDayFmt_(t) { return Utilities.formatDate(new Date(t), 'Africa/Cairo', 'yyyy-MM-dd'); }
+
+/* ═══ الأكشن: callsExtras&code=…&by=… ═══ */
+function callsExtras_(p) {
+  var bad = callsxCheck_(p.code); if (bad) return bad;
+  var data = callsxData_(callsxCfg_()), mine = null;
   try {
-    var rep = fxCacheGet_('fx_callsrep');
-    if (!rep) { rep = callsReport_(); if (rep && rep.ok) fxCachePut_('fx_callsrep', rep, 180); }
-    var tz = 'Africa/Cairo';
-    mine = callsxMine_(p.by, callsGet_().calls, rep, Date.now(), cairoDay_(0),
-                       function (t) { return Utilities.formatDate(new Date(t), tz, 'yyyy-MM-dd'); });
+    mine = callsxMine_(p.by, callsGet_().calls, callsxReport_(), Date.now(), cairoDay_(0), callsxDayFmt_);
     mine.target = callsTarget_();
   } catch (e3) { mine = { error: e3.message }; }
   return { ok: true, at: data.at, debts: data.debts, stock: data.stock, mine: mine };
+}
+
+/* ⚡ نسخة للـ Worker (Cloudflare): نفس الداتا + «أدائي» لكل موظف سجّل مكالمات في آخر 30 يوم + بصمة الكود.
+   الـ Worker بيحسب بصمة الكود اللي جاي من الصفحة ويقارنها، ولو مش مطابقة بيسأل هنا (وهنا حد المحاولات الغلط). */
+function callsxFeed_() {
+  var cfg = callsxCfg_(), data = callsxData_(cfg), now = Date.now(), today = cairoDay_(0);
+  var calls = callsGet_().calls, rep = callsxReport_(), target = callsTarget_(), names = {}, mineBy = {};
+  Object.keys(calls).forEach(function (k) { var v = calls[k]; if (v && v.by && v.at >= now - 30 * 86400000) names[v.by] = 1; });
+  Object.keys(names).slice(0, 40).forEach(function (n) {
+    var m = callsxMine_(n, calls, rep, now, today, callsxDayFmt_); m.target = target; mineBy[n] = m;
+  });
+  return { codeHash: PropertiesService.getScriptProperties().getProperty(CALLSX_CODE_PROP_) || '', target: target,
+           at: data.at, debts: data.debts, stock: data.stock, mineBy: mineBy };
 }

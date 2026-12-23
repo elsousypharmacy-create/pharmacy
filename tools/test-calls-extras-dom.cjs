@@ -45,6 +45,7 @@ const submit = () => $('#xmain form').dispatchEvent(new w.Event('submit', {cance
   secBtn('الديون').click();
   await until(() => $('#xcode'), 'gate');
   assert.ok($('#bar').hidden); assert.ok($('#main').hidden); assert.ok($('#goal').hidden);
+  { const box = $('#xcode'); box.value = 'typing'; await sleep(10600); assert.strictEqual($('#xcode'), box, 'تحديث النتايج كل 10 ثواني ما بيعيدش رسم خانة الكود'); assert.equal(box.value, 'typing'); }
   $('#xcode').value = 'nope'; submit();
   await until(() => $('.xerr') && $('.xerr').textContent === 'الكود غلط', 'wrong code err');
   assert.equal(w.localStorage.getItem('calls-code'), null);

@@ -709,7 +709,9 @@ function render(scrollTop){
   const inCalls = S.sec === 'calls';
   for(const id of ['filters','goal','views','main']) $(id).hidden = !inCalls;
   $('xmain').hidden = inCalls;
-  if(!inCalls){ $('bar').hidden = true; renderX(); renderSync(); if(scrollTop) window.scrollTo({top:0}); return; }
+  /* برة المكالمات: منرسمش القسم من جديد مع كل تحديث للنتايج (كل 10 ثواني) إلا لو حاجة فيه اتغيرت،
+     عشان الكتابة والضغط والسكرول ما يتقطعوش */
+  if(!inCalls){ $('bar').hidden = true; if(scrollTop || xKey() !== S.xKey) renderX(); renderSync(); if(scrollTop) window.scrollTo({top:0}); return; }
   const hadOpen = $('script') && $('script').open;
   renderTop(); renderMain(); renderSync();
   const sc = $('script'); if(sc && hadOpen) sc.open = true;
@@ -841,7 +843,12 @@ function xFoot(m, text){
 }
 const hm = t => new Date(t).toLocaleTimeString('ar-EG-u-nu-latn',{hour:'numeric',minute:'2-digit'});
 
+function xKey(){
+  const t = S.sec === 'mine' ? JSON.stringify(X.mineToday(S.calls, staffName(), Date.now())) : '';
+  return [S.sec, XS.at, XS.sub, XS.sort, XS.q, XS.need, XS.missing, XS.loading, XS.err, staffName(), staffCode() ? 1 : 0, DATA.length, t].join('|');
+}
 function renderX(){
+  S.xKey = xKey();
   const m = $('xmain');
   const a = document.activeElement, keep = a && a.id === 'xsearch' ? a.selectionStart : null;
   m.textContent = '';

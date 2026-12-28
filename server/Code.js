@@ -9366,6 +9366,76 @@ function callsxDebts_(debts) {
   var total = 0; list.forEach(function (x) { total += x.net; });
   return { ok: true, total: Math.round(total), count: list.length, list: list };
 }
+/* 💳 رصيد البرنامج نفسه (2026-12-28): ملفات الديون اليومية مش بتسجل المرتجع ولا التعديل اليدوي،
+   فعميل ممكن يفضل ظاهر عليه دين والبرنامج بيقول صفر (حماده لقى واحد عليه 99 ج كده).
+   Pharmaclick بيشيل الدين في جدول debits: كل فاتورة آجل = سطر (debit، واللي اتدفع منه paid، وispaid).
+   الرصيد = مجموع (debit − paid) للسطور اللي لسه مش متسددة. ده نفس رقم «إجمالي الديون» في البرنامج.
+   النسخة الاحتياطية بتتعمل كل كام ساعة، فلو للعميل حركة في ملفات الديون بعد آخر سطر في النسخة
+   بنسيب رقم الملفات (هو الأحدث). وفيه فحص أمان: لو أغلب العملاء اللي مفيش عليهم حركة جديدة
+   مش بيطابقوا، منغيّرش حاجة (يبقى شكل الجدول اتغير). */
+function callsxPhone_(v) { var d = String(v || '').replace(/\D/g, ''); return d.length >= 10 ? '0' + d.slice(-10) : ''; }
+function callsxPosApply_(debtors, pos) {
+  var owed = pos.owed || {}, asOf = String(pos.asOf || ''), clean = 0, match = 0, changed = 0, before = 0, after = 0, out = [];
+  debtors.forEach(function (c) {
+    var ph = callsxPhone_(c && c.phone), last = String((c && c.lastActivity) || '').slice(0, 19);
+    if (!c || !ph || !(ph in owed) || !asOf || last > asOf) { out.push(c); return; }
+    var pv = Math.round(owed[ph] * 100) / 100, fv = Number(c.net) || 0;
+    clean++;
+    if (Math.abs(pv - fv) <= 1) { match++; out.push(c); return; }
+    changed++; before += fv; after += pv;
+    var n = {}; Object.keys(c).forEach(function (k) { n[k] = c[k]; }); n.net = pv; n.posFixed = true; out.push(n);
+  });
+  /* عميل في ملفات الديون ومالوش أي سطر في جدول البرنامج = البرنامج مش شايل عليه حاجة */
+  var gone = 0;
+  out = out.map(function (c) {
+    var ph = callsxPhone_(c && c.phone), last = String((c && c.lastActivity) || '').slice(0, 19);
+    if (!c || c.posFixed || !ph || (ph in owed) || !pos.complete || !asOf || last > asOf || !(Number(c.net) > 0.5)) return c;
+    gone++; changed++; before += Number(c.net) || 0;
+    var n = {}; Object.keys(c).forEach(function (k) { n[k] = c[k]; }); n.net = 0; n.posFixed = true; return n;
+  });
+  var ok = clean >= 10 && match / clean >= 0.7;
+  var inFile = {}; debtors.forEach(function (c) { var ph = callsxPhone_(c && c.phone); if (ph) inFile[ph] = 1; });
+  var posOnly = Object.keys(owed).filter(function (k) { return owed[k] > 0.5 && !inFile[k]; }).length;
+  return { debtors: ok ? out : debtors,
+           check: { applied: ok, asOf: asOf, clean: clean, match: match, changed: changed, gone: gone,
+                    before: Math.round(before), after: Math.round(after), posOnly: posOnly } };
+}
+function callsxPosDebts_() {
+  var cache = CacheService.getScriptCache(), it = DriveApp.searchFiles("title contains 'pharmaclick_backup_9882' and trashed = false"), newest = null;
+  while (it.hasNext()) { var f = it.next(); if (/_temp\.zip$/i.test(f.getName())) continue; if (!newest || f.getLastUpdated() > newest.getLastUpdated()) newest = f; }
+  if (!newest) return { error: 'no backup' };
+  var sig = newest.getId() + '|' + newest.getLastUpdated().getTime();
+  try { var hit = JSON.parse(cache.get('callsx_posdebts') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
+  var blob = newest.getBlob(); blob.setContentType('application/zip');
+  var sql = '';
+  Utilities.unzip(blob).forEach(function (e) { if (!sql && /\.sql$/i.test(e.getName())) sql = e.getDataAsString('UTF-8'); });
+  if (!sql) return { error: 'no sql' };
+  /* debits وأي جدول أرشيف ليه (لو البرنامج بيأرشف القديم) */
+  var rx = /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[`"]?(\w+)[`"]?/gi, m, tabs = [];
+  while ((m = rx.exec(sql))) if (/^debits/i.test(m[1])) tabs.push(m[1]);
+  if (tabs.indexOf('debits') === -1) return { error: 'no debits table' };
+  var owed = {}, asOf = '', nRows = 0, bad = '';
+  tabs.forEach(function (tab) {
+  var cols = sqlColumns_(sql, tab), r = sqlTableRows_(sql, tab);
+  var ix = {}; cols.forEach(function (c, i) { ix[c] = i; });
+  if (!('debit' in ix) || !('customerphone' in ix) || !('paid' in ix) || !('ispaid' in ix)) { if (tab === 'debits') bad = 'debits table changed'; return; }
+  nRows += r.rows.length;
+  r.rows.forEach(function (x) {
+    var v = sqlVals_(x), ph = callsxPhone_(v[ix.customerphone]);
+    var t = String(v[ix.time] || ''); if (t > asOf) asOf = t;
+    var le = 'lastedit' in ix ? String(v[ix.lastedit] || '') : ''; if (le > asOf) asOf = le;
+    if (!ph) return;
+    var rest = String(v[ix.ispaid]) === '1' ? 0 : (parseFloat(v[ix.debit]) || 0) - (parseFloat(v[ix.paid]) || 0);
+    owed[ph] = (owed[ph] || 0) + rest;
+  });
+  });
+  if (bad) return { error: bad };
+  sql = null;
+  Object.keys(owed).forEach(function (k) { owed[k] = Math.max(0, Math.round(owed[k] * 100) / 100); });
+  var out = { sig: sig, asOf: asOf.slice(0, 19), rows: nRows, tables: tabs, complete: nRows > 0, owed: owed };
+  try { cache.put('callsx_posdebts', JSON.stringify(out), 21600); } catch (e1) {}
+  return out;
+}
 function callsxStock_(inv, cfg) {
   if (!inv || !inv.ok) return { ok: false, error: (inv && inv.error) || 'المخزون مش متاح دلوقتي' };
   var ai = inv.aging_items || {}, watch = [], seen = {};
@@ -9430,7 +9500,15 @@ function callsxData_(cfg) {
     var debts = null, inv = null;
     try { debts = getDebtsSnap(); } catch (e1) { debts = { ok: false, error: e1.message }; }
     try { inv = getInventorySnap(); } catch (e2) { inv = { ok: false, error: e2.message }; }
+    var pos = null, fixed = null;
+    try { pos = callsxPosDebts_(); } catch (e4) { pos = { error: String(e4.message || e4) }; }
+    if (debts && debts.ok && pos && pos.owed) {
+      fixed = callsxPosApply_(debts.debtors || [], pos);
+      fixed.check.rows = pos.rows; fixed.check.tables = pos.tables;
+      if (fixed.check.applied) debts = { ok: true, debtors: fixed.debtors };
+    }
     data = { unit: cfg.unit, days: cfg.days, at: Date.now(), debts: callsxDebts_(debts), stock: callsxStock_(inv, cfg) };
+    if (data.debts.ok) data.debts.pos = fixed ? fixed.check : { applied: false, error: (pos && pos.error) || 'no backup' };
     if (data.debts.ok || data.stock.ok) fxCachePut_('fx_callsx', data, 300);
   }
   return data;
@@ -9462,74 +9540,10 @@ function callsxFeed_() {
   Object.keys(names).slice(0, 40).forEach(function (n) {
     var m = callsxMine_(n, calls, rep, now, today, callsxDayFmt_); m.target = target; mineBy[n] = m;
   });
-  var probe = null;
-  try { probe = callsxBackupProbe_(((data.debts && data.debts.list) || []).map(function (x) { return x.p; })); } catch (eP) { probe = { error: String(eP.message || eP) }; }
   return { codeHash: PropertiesService.getScriptProperties().getProperty(CALLSX_CODE_PROP_) || '', target: target,
-           at: data.at, debts: data.debts, stock: data.stock, mineBy: mineBy, probe: probe };
+           at: data.at, debts: data.debts, stock: data.stock, mineBy: mineBy };
 }
 
-/* 🔎 فحص مؤقت (2026-12-28): رصيد الديون في Pharmaclick نفسه.
-   ملفات الديون اليومية مش بتسجل المرتجع أو التعديل اليدوي، فممكن عميل يفضل ظاهر عليه دين
-   والبرنامج بيقول صفر. الفحص ده بيدوّر في آخر نسخة احتياطية على عملاء قايمة الديون (بأرقامهم)
-   ويرجّع أسماء الجداول والأعمدة، والأعمدة اللي شكلها رصيد أو دين لكل عميل منهم (من غير أسماء).
-   بيتحسب مرة لكل نسخة احتياطية، وبيروح جوه تغذية صفحة المتابعة الخاصة. هيتشال بعد ما نعرف الجدول. */
-function callsxBackupProbe_(phones) {
-  var cache = CacheService.getScriptCache(), it = DriveApp.searchFiles("title contains 'pharmaclick_backup_9882' and trashed = false"), newest = null;
-  while (it.hasNext()) { var f = it.next(); if (/_temp\.zip$/i.test(f.getName())) continue; if (!newest || f.getLastUpdated() > newest.getLastUpdated()) newest = f; }
-  if (!newest) return { error: 'no backup' };
-  var sig = newest.getId() + '|' + newest.getLastUpdated().getTime() + '|' + phones.length;
-  try { var hit = JSON.parse(cache.get('callsx_probe') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
-  var blob = newest.getBlob(); blob.setContentType('application/zip');
-  var sql = '';
-  Utilities.unzip(blob).forEach(function (e) { if (!sql && /\.sql$/i.test(e.getName())) sql = e.getDataAsString('UTF-8'); });
-  if (!sql) return { error: 'no sql', sig: sig };
-  var out = { sig: sig, fileDate: newest.getLastUpdated().toISOString(), tables: {}, pos: {}, sample: {} };
-  var rx = /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[`"]?(\w+)[`"]?/gi, m, names = [];
-  while ((m = rx.exec(sql))) names.push(m[1]);
-  var tails = {}; phones.forEach(function (ph) { var d = String(ph || '').replace(/\D/g, ''); if (d.length >= 10) tails[d.slice(-10)] = '0' + d.slice(-10); });
-  var KEEPCOL = /^(id|.*_?id)$|debt|debit|credit|balance|wallet|limit|total|paid|amount|value|due|remain|date|time|type|kind|phone|mobile|tel/i;
-  function obj_(cols, v, all) { var o = {}; cols.forEach(function (c, i) { if ((all || KEEPCOL.test(c)) && !/name|address|note/i.test(c) && v[i] !== null && v[i] !== undefined && v[i] !== '') o[c] = String(v[i]).slice(0, 30); }); return o; }
-  var keep = [];
-  names.forEach(function (t) {
-    var cols = sqlColumns_(sql, t);
-    if (/cust|client|debt|debit|credit|balance|wallet|account|return|pay/i.test(t) || cols.some(function (c) { return /debt|debit|balance|wallet|credit/i.test(c); })) keep.push({ t: t, cols: cols });
-    else out.tables[t] = cols.length;
-  });
-  /* أول لفة: الجدول اللي فيه موبايلات عملاء الديون = جدول العملاء */
-  var ids = {};
-  keep.forEach(function (k) {
-    var r = sqlTableRows_(sql, k.t);
-    out.tables[k.t] = { cols: k.cols.slice(0, 60), rows: r.rows.length };
-    if (!/cust|client/i.test(k.t)) return;
-    var pi = -1, ii = -1;
-    k.cols.forEach(function (c, i) { if (pi === -1 && /phone|mobile|tel/i.test(c)) pi = i; if (ii === -1 && /^(id|customer_?id|client_?id)$/i.test(c)) ii = i; });
-    if (pi === -1) return;
-    r.rows.forEach(function (x) {
-      var v = sqlVals_(x), d = String(v[pi] || '').replace(/\D/g, ''); if (d.length < 10) return;
-      var key = tails[d.slice(-10)]; if (!key) return;
-      (out.pos[key] = out.pos[key] || []).push(obj_(k.cols, v));
-      if (ii !== -1) ids[String(v[ii])] = key;
-    });
-    out.custTable = out.custTable || (Object.keys(out.pos).length ? k.t : undefined);
-  });
-  /* تاني لفة: الجداول اللي بتشاور على العميل برقمه — عدد ومثال لعميلين */
-  var idList = Object.keys(ids);
-  if (idList.length) keep.forEach(function (k) {
-    if (k.t === out.custTable) return;
-    var ci = -1; k.cols.forEach(function (c, i) { if (ci === -1 && /^(customer|client|cust)_?id$/i.test(c)) ci = i; });
-    if (ci === -1) return;
-    var r = sqlTableRows_(sql, k.t), per = {};
-    r.rows.forEach(function (x) { var v = sqlVals_(x), key = ids[String(v[ci])]; if (!key) return; (per[key] = per[key] || []).push(v); });
-    var keys = Object.keys(per); if (!keys.length) return;
-    out.sample[k.t] = { customers: keys.length, rows: {} };
-    keys.slice(0, 2).forEach(function (key) { out.sample[k.t].rows[key] = per[key].slice(-4).map(function (v) { return obj_(k.cols, v, true); }); });
-  });
-  sql = null;
-  var s = JSON.stringify(out);
-  if (s.length > 90000) { out.tables = { _trimmed: Object.keys(out.tables).length }; s = JSON.stringify(out); }
-  try { cache.put('callsx_probe', s, 21600); } catch (e1) {}
-  return out;
-}
 
 // ==== MODULE 65_raw_days: أرقام كل يوم من ملفات نظام البيع الخام (المصدر الأدق) ====
 // شيت الموظفين بيتحدّث لحظيًا بس بيفوّته فواتير (اتأكدنا: أوائل أكتوبر الربح أقل بـ 10–25%).

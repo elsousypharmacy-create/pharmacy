@@ -10,7 +10,7 @@ function driveRetry_(fn) {
 }
 
 /* بيزيد لما حساب الديون يتغيّر، عشان اللقطة المحفوظة (كل ساعة) والكاش القديمين مايفضلوش بيعرضوا الحساب القديم */
-var DEBTS_FORMAT_V = 3;
+var DEBTS_FORMAT_V = 4;   /* 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
 
 function getDebtsData() {
   try {
@@ -178,6 +178,23 @@ function getDebtsData() {
       });
       totalNet += c.balance;
     });
+    /* ---- 💳 رصيد البرنامج نفسه (2026-12-28) ----
+       الملفات مش بتشوف المرتجع والتعديل اليدوي، فعميل ممكن يفضل عليه دين وهمي للأبد
+       (حماده لقى واحد عليه 99 ج والبرنامج بيقول صفر). بناخد رصيد كل عميل من جدول debits
+       في نسخة Pharmaclick الاحتياطية، إلا لو له حركة أحدث من النسخة. التفاصيل والحماية في
+       callsxPosApply_ (64b). */
+    var posCheck = null;
+    try {
+      var posD = callsxPosDebts_();
+      if (posD && posD.owed) {
+        var fixedL = callsxPosApply_(list, posD);
+        posCheck = fixedL.check; posCheck.rows = posD.rows;
+        if (posCheck.applied) {
+          list = fixedL.debtors.filter(function (c) { return c.net > 0.5; });
+          totalNet = 0; list.forEach(function (c) { totalNet += c.net; });
+        }
+      } else posCheck = { applied: false, error: (posD && posD.error) || 'no backup' };
+    } catch (eP) { posCheck = { applied: false, error: String(eP.message || eP) }; }
     list.sort(function (a, b) { return b.net - a.net; });
 
     /* ---- 🎯 الرقم الرسمي من نظام البيع ---- */
@@ -198,6 +215,7 @@ function getDebtsData() {
       v: DEBTS_FORMAT_V,   // نسخة شكل الحساب — أي لقطة/كاش بنسخة أقدم بيتجاهلوها
       debtors: list,
       count: list.length,
+      pos_check: posCheck,   // مقارنة برصيد Pharmaclick (applied = اتطبق)
       by_seller: Object.keys(byEmp).map(function (e) {
         return { employee: e, total: Math.round(byEmp[e].total), count: byEmp[e].count };
       }).sort(function (a, b) { return b.total - a.total; }),

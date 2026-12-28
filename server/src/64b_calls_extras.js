@@ -214,8 +214,10 @@ function callsxData_(cfg) {
     try { debts = getDebtsSnap(); } catch (e1) { debts = { ok: false, error: e1.message }; }
     try { inv = getInventorySnap(); } catch (e2) { inv = { ok: false, error: e2.message }; }
     var pos = null, fixed = null;
-    try { pos = callsxPosDebts_(); } catch (e4) { pos = { error: String(e4.message || e4) }; }
-    if (debts && debts.ok && pos && pos.owed) {
+    /* من نسخة الحساب 4، getDebtsData نفسها بتاخد رصيد البرنامج — منطبّقش مرتين */
+    if (debts && debts.ok && debts.pos_check) fixed = { check: debts.pos_check };
+    else { try { pos = callsxPosDebts_(); } catch (e4) { pos = { error: String(e4.message || e4) }; } }
+    if (!fixed && debts && debts.ok && pos && pos.owed) {
       fixed = callsxPosApply_(debts.debtors || [], pos);
       fixed.check.rows = pos.rows; fixed.check.tables = pos.tables;
       if (fixed.check.applied) debts = { ok: true, debtors: fixed.debtors };

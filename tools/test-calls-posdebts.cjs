@@ -61,3 +61,31 @@ ctx.R = res.debtors;
 const view = vm.runInContext('callsxDebts_({ ok: true, debtors: R })', ctx);
 assert.ok(!view.list.some(x => x.n === 'returned'), 'the cleared customer leaves the list');
 console.log('calls POS debts: all tests passed');
+
+// getDebtsData itself (dashboard, snapshot, calls page) uses the POS balance
+(function () {
+  const ss = fs.readFileSync(__dirname + '/../server/src/10_staff_stats.js', 'utf8');
+  const ag = fs.readFileSync(__dirname + '/../server/src/71_agents.js', 'utf8');
+  const fnOf = (src, name) => { const a = src.indexOf('function ' + name + '('); let i = src.indexOf('{', a), d = 0; for (; i < src.length; i++) { if (src[i] === '{') d++; else if (src[i] === '}' && --d === 0) break; } return src.slice(a, i + 1); };
+  const g = ctxWith(sql);
+  ['parseValues', 'extractTuples'].forEach(n => vm.runInContext(fnOf(ss, n), g));
+  vm.runInContext(fnOf(ag, 'normalizeAgentDigits_'), g); vm.runInContext(fnOf(ag, 'canonicalEgyptPhone_'), g);
+  vm.runInContext(fin.slice(0, fin.indexOf('function getNewCustomersDetail')), g);
+  g.resolveEmpName = x => x; g.normalizeEmpId = x => x; g.getSystemDailyTotals = () => ({ ok: false });
+  const day = new Date(Date.now() - 86400000 * 3); const ds = day.toISOString().slice(0, 10);
+  // one debts-file line per customer: (id, salesinvid, customerid, name, phone, time, ?, userid, debit, ..., previousbalance at [15])
+  const line = (cid, name, ph, debit, prev) => `(1,2,${cid},'${name}','${ph}','2026-04-02 18:56:42',0,1,${debit},0,0,'',0,0,0,${prev})`;
+  const tuples = [line(9, 'returned', '01140000000', 99, 0)];
+  for (let i = 0; i < 10; i++) tuples.push(line(i, 'c' + i, '0100000000' + i, 0, 60));
+  const content = 'INSERT INTO debits VALUES ' + tuples.join(',') + ';\n';
+  g.Utilities.formatDate = (d, tz, f) => new Date(d.getTime() + 2 * 3600000).toISOString().slice(0, 10);
+  g.DriveApp.getFolderById = () => ({ searchFiles: () => { let k = 0; return { hasNext: () => !k, next: () => { k = 1; return { getName: () => 'debits' + ds + '.txt', getBlob: () => ({ getDataAsString: () => content }) }; } }; } });
+  g.SALES_FOLDER = 'x';
+  const d = vm.runInContext('getDebtsData()', g);
+  assert.ok(d.ok, d.error);
+  assert.ok(d.pos_check && d.pos_check.applied, 'pos check applied');
+  assert.ok(!d.debtors.some(c => c.name === 'returned'), 'the 99 customer is gone from the dashboard list');
+  assert.strictEqual(d.debtors.length, 10);
+  assert.strictEqual(d.total_net, 600);
+  console.log('getDebtsData follows the POS: passed');
+})();

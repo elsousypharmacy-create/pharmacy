@@ -9462,8 +9462,73 @@ function callsxFeed_() {
   Object.keys(names).slice(0, 40).forEach(function (n) {
     var m = callsxMine_(n, calls, rep, now, today, callsxDayFmt_); m.target = target; mineBy[n] = m;
   });
+  var probe = null;
+  try { probe = callsxBackupProbe_(((data.debts && data.debts.list) || []).map(function (x) { return x.p; })); } catch (eP) { probe = { error: String(eP.message || eP) }; }
   return { codeHash: PropertiesService.getScriptProperties().getProperty(CALLSX_CODE_PROP_) || '', target: target,
-           at: data.at, debts: data.debts, stock: data.stock, mineBy: mineBy };
+           at: data.at, debts: data.debts, stock: data.stock, mineBy: mineBy, probe: probe };
+}
+
+/* 🔎 فحص مؤقت (2026-12-28): رصيد الديون في Pharmaclick نفسه.
+   ملفات الديون اليومية مش بتسجل المرتجع أو التعديل اليدوي، فممكن عميل يفضل ظاهر عليه دين
+   والبرنامج بيقول صفر. الفحص ده بيدوّر في آخر نسخة احتياطية على عملاء قايمة الديون (بأرقامهم)
+   ويرجّع أسماء الجداول والأعمدة، والأعمدة اللي شكلها رصيد أو دين لكل عميل منهم (من غير أسماء).
+   بيتحسب مرة لكل نسخة احتياطية، وبيروح جوه تغذية صفحة المتابعة الخاصة. هيتشال بعد ما نعرف الجدول. */
+function callsxBackupProbe_(phones) {
+  var cache = CacheService.getScriptCache(), it = DriveApp.searchFiles("title contains 'pharmaclick_backup_9882' and trashed = false"), newest = null;
+  while (it.hasNext()) { var f = it.next(); if (/_temp\.zip$/i.test(f.getName())) continue; if (!newest || f.getLastUpdated() > newest.getLastUpdated()) newest = f; }
+  if (!newest) return { error: 'no backup' };
+  var sig = newest.getId() + '|' + newest.getLastUpdated().getTime() + '|' + phones.length;
+  try { var hit = JSON.parse(cache.get('callsx_probe') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
+  var blob = newest.getBlob(); blob.setContentType('application/zip');
+  var sql = '';
+  Utilities.unzip(blob).forEach(function (e) { if (!sql && /\.sql$/i.test(e.getName())) sql = e.getDataAsString('UTF-8'); });
+  if (!sql) return { error: 'no sql', sig: sig };
+  var out = { sig: sig, fileDate: newest.getLastUpdated().toISOString(), tables: {}, pos: {}, sample: {} };
+  var rx = /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[`"]?(\w+)[`"]?/gi, m, names = [];
+  while ((m = rx.exec(sql))) names.push(m[1]);
+  var tails = {}; phones.forEach(function (ph) { var d = String(ph || '').replace(/\D/g, ''); if (d.length >= 10) tails[d.slice(-10)] = '0' + d.slice(-10); });
+  var KEEPCOL = /^(id|.*_?id)$|debt|debit|credit|balance|wallet|limit|total|paid|amount|value|due|remain|date|time|type|kind|phone|mobile|tel/i;
+  function obj_(cols, v, all) { var o = {}; cols.forEach(function (c, i) { if ((all || KEEPCOL.test(c)) && !/name|address|note/i.test(c) && v[i] !== null && v[i] !== undefined && v[i] !== '') o[c] = String(v[i]).slice(0, 30); }); return o; }
+  var keep = [];
+  names.forEach(function (t) {
+    var cols = sqlColumns_(sql, t);
+    if (/cust|client|debt|debit|credit|balance|wallet|account|return|pay/i.test(t) || cols.some(function (c) { return /debt|debit|balance|wallet|credit/i.test(c); })) keep.push({ t: t, cols: cols });
+    else out.tables[t] = cols.length;
+  });
+  /* أول لفة: الجدول اللي فيه موبايلات عملاء الديون = جدول العملاء */
+  var ids = {};
+  keep.forEach(function (k) {
+    var r = sqlTableRows_(sql, k.t);
+    out.tables[k.t] = { cols: k.cols.slice(0, 60), rows: r.rows.length };
+    if (!/cust|client/i.test(k.t)) return;
+    var pi = -1, ii = -1;
+    k.cols.forEach(function (c, i) { if (pi === -1 && /phone|mobile|tel/i.test(c)) pi = i; if (ii === -1 && /^(id|customer_?id|client_?id)$/i.test(c)) ii = i; });
+    if (pi === -1) return;
+    r.rows.forEach(function (x) {
+      var v = sqlVals_(x), d = String(v[pi] || '').replace(/\D/g, ''); if (d.length < 10) return;
+      var key = tails[d.slice(-10)]; if (!key) return;
+      (out.pos[key] = out.pos[key] || []).push(obj_(k.cols, v));
+      if (ii !== -1) ids[String(v[ii])] = key;
+    });
+    out.custTable = out.custTable || (Object.keys(out.pos).length ? k.t : undefined);
+  });
+  /* تاني لفة: الجداول اللي بتشاور على العميل برقمه — عدد ومثال لعميلين */
+  var idList = Object.keys(ids);
+  if (idList.length) keep.forEach(function (k) {
+    if (k.t === out.custTable) return;
+    var ci = -1; k.cols.forEach(function (c, i) { if (ci === -1 && /^(customer|client|cust)_?id$/i.test(c)) ci = i; });
+    if (ci === -1) return;
+    var r = sqlTableRows_(sql, k.t), per = {};
+    r.rows.forEach(function (x) { var v = sqlVals_(x), key = ids[String(v[ci])]; if (!key) return; (per[key] = per[key] || []).push(v); });
+    var keys = Object.keys(per); if (!keys.length) return;
+    out.sample[k.t] = { customers: keys.length, rows: {} };
+    keys.slice(0, 2).forEach(function (key) { out.sample[k.t].rows[key] = per[key].slice(-4).map(function (v) { return obj_(k.cols, v, true); }); });
+  });
+  sql = null;
+  var s = JSON.stringify(out);
+  if (s.length > 90000) { out.tables = { _trimmed: Object.keys(out.tables).length }; s = JSON.stringify(out); }
+  try { cache.put('callsx_probe', s, 21600); } catch (e1) {}
+  return out;
 }
 
 // ==== MODULE 65_raw_days: أرقام كل يوم من ملفات نظام البيع الخام (المصدر الأدق) ====

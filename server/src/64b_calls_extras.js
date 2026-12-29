@@ -137,10 +137,15 @@ function callsxPosApply_(debtors, pos, now) {
   var ok = clean >= 10 && match / clean >= 0.7;
   var addedSum = 0; added.forEach(function (a) { addedSum += a.net; });
   var editedN = 0; Object.keys(used).forEach(function (k) { if (pos.run && pos.run[k] && pos.run[k].ed && owed[k] > 0.5) editedN++; });
+  /* للمقارنة بإجمالي البرنامج: مجموع الأرصدة الموجبة والسالبة وقت النسخة، واللي فضل بأرقام الملفات لأنه أحدث */
+  var posPlus = 0, posMinus = 0, posN = 0, newerN = 0, newerSum = 0;
+  Object.keys(pos.run || {}).forEach(function (k) { var b = pos.run[k].b; if (b > 0.5) { posPlus += b; posN++; } else if (b < -0.5) posMinus += -b; });
+  debtors.forEach(function (c) { if (c && String(c.lastActivity || '').slice(0, 19) > asOf) { newerN++; newerSum += Number(c.net) || 0; } });
   return { debtors: ok ? out.concat(added) : debtors,
            check: { applied: ok, asOf: asOf, clean: clean, match: match, changed: changed, gone: gone,
                     before: Math.round(before), after: Math.round(after),
                     posOnly: added.length, posOnlySum: Math.round(addedSum), edited: editedN,
+                    posTotal: Math.round(posPlus), posCredit: Math.round(posMinus), posCount: posN, newer: newerN, newerSum: Math.round(newerSum),
                     diff: diff.slice(0, 40), posOnlyList: added.slice(0, 20).map(function (a) { return { p: a.phone, pos: a.net, named: a.name !== 'عميل' }; }), same: same } };
 }
 function callsxPosDebts_() {

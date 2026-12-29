@@ -79,10 +79,10 @@ function callsxDebts_(debts) {
   var total = 0; list.forEach(function (x) { total += x.net; });
   return { ok: true, total: Math.round(total), count: list.length, list: list };
 }
-/* 💳 رصيد البرنامج نفسه (2026-12-28): ملفات الديون اليومية مش بتسجل المرتجع ولا التعديل اليدوي،
+/* 💳 رصيد البرنامج نفسه (2026-12-28، اتعدّل 12-29): ملفات الديون اليومية مش بتسجل كل حاجة،
    فعميل ممكن يفضل ظاهر عليه دين والبرنامج بيقول صفر (حماده لقى واحد عليه 99 ج كده).
-   Pharmaclick بيشيل الدين في جدول debits: كل فاتورة آجل = سطر (debit، واللي اتدفع منه paid، وispaid).
-   الرصيد = مجموع (debit − paid) للسطور اللي لسه مش متسددة. ده نفس رقم «إجمالي الديون» في البرنامج.
+   Pharmaclick بيشيل الدين في جدول debits: كل فاتورة آجل = سطر فيه previousbalance (الرصيد قبلها) وdebit،
+   والسداد في expenses بنوع debits. الرصيد = آخر سطر دين (previousbalance + debit) ناقص السداد اللي بعده.
    النسخة الاحتياطية بتتعمل كل كام ساعة، فلو للعميل حركة في ملفات الديون بعد آخر سطر في النسخة
    بنسيب رقم الملفات (هو الأحدث). وفيه فحص أمان: لو أغلب العملاء اللي مفيش عليهم حركة جديدة
    مش بيطابقوا، منغيّرش حاجة (يبقى شكل الجدول اتغير). */
@@ -122,7 +122,7 @@ function callsxPosDebts_() {
   while (it.hasNext()) { var f = it.next(); if (/_temp\.zip$/i.test(f.getName())) continue; if (!newest || f.getLastUpdated() > newest.getLastUpdated()) newest = f; }
   if (!newest) return { error: 'no backup' };
   var sig = newest.getId() + '|' + newest.getLastUpdated().getTime();
-  try { var hit = JSON.parse(cache.get('callsx_posdebts3') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
+  try { var hit = JSON.parse(cache.get('callsx_posdebts4') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
   var blob = newest.getBlob(); blob.setContentType('application/zip');
   var sql = '';
   Utilities.unzip(blob).forEach(function (e) { if (!sql && /\.sql$/i.test(e.getName())) sql = e.getDataAsString('UTF-8'); });
@@ -131,11 +131,16 @@ function callsxPosDebts_() {
   var rx = /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[`"]?(\w+)[`"]?/gi, m, tabs = [];
   while ((m = rx.exec(sql))) if (/^debits/i.test(m[1])) tabs.push(m[1]);
   if (tabs.indexOf('debits') === -1) return { error: 'no debits table' };
-  var owed = {}, asOf = '', nRows = 0, bad = '', run = {}, cidPh = {};
+  /* 🔧 2026-12-29: الرصيد = الرصيد الجاري بتاع البرنامج، مش مجموع (debit − paid).
+     عميل كان مجموع فواتيره اللي لسه مش متعلّمة مدفوعة 968.74، والبرنامج بيقول 622.
+     البرنامج بيوزّع السداد على الفواتير، ومش دايمًا بيعلّم كل فاتورة، فالمجموع ده بيزيد.
+     اللي بيطابق شاشة «عرض المديونيات»: آخر سطر دين (previousbalance + debit) ناقص كل سداد بعده
+     (expenses بنوع debits). مجموع الفواتير بيفضل للمراجعة بس (u). */
+  var unpaid = {}, ld = {}, payL = {}, asOf = '', nRows = 0, bad = '', run = {}, cidPh = {};
   tabs.forEach(function (tab) {
   var cols = sqlColumns_(sql, tab), r = sqlTableRows_(sql, tab);
   var ix = {}; cols.forEach(function (c, i) { ix[c] = i; });
-  if (!('debit' in ix) || !('customerphone' in ix) || !('paid' in ix) || !('ispaid' in ix)) { if (tab === 'debits') bad = 'debits table changed'; return; }
+  if (!('debit' in ix) || !('customerphone' in ix) || !('paid' in ix) || !('ispaid' in ix) || !('previousbalance' in ix)) { if (tab === 'debits') bad = 'debits table changed'; return; }
   nRows += r.rows.length;
   r.rows.forEach(function (x) {
     var v = sqlVals_(x), ph = callsxPhone_(v[ix.customerphone]);
@@ -143,35 +148,34 @@ function callsxPosDebts_() {
     var le = 'lastedit' in ix ? String(v[ix.lastedit] || '') : ''; if (le > asOf) asOf = le;
     if (!ph) return;
     var debit = parseFloat(v[ix.debit]) || 0;
-    var rest = String(v[ix.ispaid]) === '1' ? 0 : debit - (parseFloat(v[ix.paid]) || 0);
-    owed[ph] = (owed[ph] || 0) + rest;
-    /* للمراجعة: الرصيد الجاري حسب آخر حركة (previousbalance + debit) */
+    unpaid[ph] = (unpaid[ph] || 0) + (String(v[ix.ispaid]) === '1' ? 0 : debit - (parseFloat(v[ix.paid]) || 0));
     if ('customerid' in ix && v[ix.customerid]) cidPh[String(v[ix.customerid])] = ph;
-    var g = run[ph] || (run[ph] = { t: '', b: 0, n: 0, sd: 0, sp: 0, spay: 0, nu: 0 });
-    g.n++; g.sd += debit; g.sp += parseFloat(v[ix.paid]) || 0; if (String(v[ix.ispaid]) !== '1') g.nu++;
-    if ('previousbalance' in ix && t >= g.t) { g.t = t; g.b = (parseFloat(v[ix.previousbalance]) || 0) + debit; }
+    var cur = ld[ph];
+    if (!cur || t >= cur.t) ld[ph] = { t: t, b: (parseFloat(v[ix.previousbalance]) || 0) + debit };
   });
   });
   if (bad) return { error: bad };
-  /* سداد الديون في البرنامج = expenses بنوع debits (previousbalance = الرصيد قبل السداد كله) */
-  try {
-    var ec = sqlColumns_(sql, 'expenses'), er = sqlTableRows_(sql, 'expenses'), ex = {}, pays = {};
-    ec.forEach(function (c, i) { ex[c] = i; });
-    if ('customerid' in ex && 'value' in ex && 'previousbalance' in ex && 'type' in ex) er.rows.forEach(function (x) {
-      var v = sqlVals_(x); if (String(v[ex.type]) !== 'debits' || String(v[ex.deleted]) === '1') return;
-      var ph = cidPh[String(v[ex.customerid])]; if (!ph) return;
-      var t = String(v[ex.time] || ''), k = ph + '|' + t;
-      var pk = pays[k] || (pays[k] = { ph: ph, t: t, prev: parseFloat(v[ex.previousbalance]) || 0, sum: 0 });
-      pk.sum += parseFloat(v[ex.value]) || 0;
-      var g2 = run[ph]; if (g2) g2.spay += parseFloat(v[ex.value]) || 0;
-    });
-    Object.keys(pays).forEach(function (k) { var pk = pays[k], g = run[pk.ph] || (run[pk.ph] = { t: '', b: 0, n: 0 }); if (pk.t >= g.t) { g.t = pk.t; g.b = pk.prev - pk.sum; g.pay = 1; } });
-  } catch (eX) {}
-  Object.keys(run).forEach(function (k) { var g = run[k]; ['b', 'sd', 'sp', 'spay'].forEach(function (f) { g[f] = Math.round(g[f] * 100) / 100; }); });
+  /* سداد الديون في البرنامج = expenses بنوع debits */
+  var ec = sqlColumns_(sql, 'expenses'), er = sqlTableRows_(sql, 'expenses'), ex = {};
+  ec.forEach(function (c, i) { ex[c] = i; });
+  if (!('customerid' in ex) || !('value' in ex) || !('type' in ex) || !('time' in ex)) return { error: 'expenses table changed' };
+  er.rows.forEach(function (x) {
+    var v = sqlVals_(x); if (String(v[ex.type]) !== 'debits' || ('deleted' in ex && String(v[ex.deleted]) === '1')) return;
+    var ph = cidPh[String(v[ex.customerid])]; if (!ph) return;
+    var t = String(v[ex.time] || ''); if (t > asOf) asOf = t;
+    (payL[ph] = payL[ph] || []).push({ t: t, v: parseFloat(v[ex.value]) || 0 });
+  });
   sql = null;
-  Object.keys(owed).forEach(function (k) { owed[k] = Math.max(0, Math.round(owed[k] * 100) / 100); });
-  var out = { sig: sig, asOf: asOf.slice(0, 19), rows: nRows, tables: tabs, complete: nRows > 0, owed: owed, run: run };
-  try { cache.put('callsx_posdebts3', JSON.stringify(out), 21600); } catch (e1) {}
+  var owed = {};
+  Object.keys(ld).forEach(function (ph) {
+    var b = ld[ph].b, after = 0;
+    (payL[ph] || []).forEach(function (p) { if (p.t > ld[ph].t) after += p.v; });
+    var bal = Math.round((b - after) * 100) / 100;
+    owed[ph] = Math.max(0, bal);
+    run[ph] = { lt: ld[ph].t, last: Math.round(b * 100) / 100, payAfter: Math.round(after * 100) / 100, u: Math.max(0, Math.round(unpaid[ph] * 100) / 100) };
+  });
+  var out = { sig: sig, asOf: asOf.slice(0, 19), rows: nRows, tables: tabs, complete: nRows > 0, owed: owed, run: run, how: 'ledger' };
+  try { cache.put('callsx_posdebts4', JSON.stringify(out), 21600); } catch (e1) {}
   return out;
 }
 function callsxStock_(inv, cfg) {

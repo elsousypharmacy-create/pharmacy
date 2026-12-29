@@ -10,34 +10,43 @@ function ctxWith(sql) {
     Utilities: { unzip: () => [{ getName: () => 'db.sql', getDataAsString: () => sql }] } };
   vm.createContext(ctx);
   vm.runInContext(fin.slice(fin.indexOf('function sqlTuples_'), fin.indexOf('function backupProbe')), ctx);
-  const a = ex.indexOf('function callsxPhone_'), b = ex.indexOf('function callsxStock_');
+  const a = ex.indexOf('function callsxSec_'), b = ex.indexOf('function callsxStock_');
   vm.runInContext(ex.slice(a, b), ctx);
   return ctx;
 }
 const head = "CREATE TABLE `debits` (\n  `id` int,\n  `customerid` int,\n  `customerphone` varchar(20),\n  `time` datetime,\n  `debit` decimal(10,2),\n  `ispaid` int,\n  `paid` decimal(10,2),\n  `lastedit` datetime,\n  `previousbalance` decimal(10,2)\n) ENGINE=InnoDB;\n";
-const exHead = "CREATE TABLE `expenses` (\n  `id` int,\n  `type` varchar(20),\n  `value` decimal(10,2),\n  `deleted` int,\n  `time` datetime,\n  `customerid` int,\n  `previousbalance` decimal(10,2)\n) ENGINE=InnoDB;\n";
+const exHead = "CREATE TABLE `expenses` (\n  `id` int,\n  `type` varchar(20),\n  `value` decimal(10,2),\n  `deleted` int,\n  `time` datetime,\n  `customerid` int,\n  `previousbalance` decimal(10,2),\n  `details` varchar(200)\n) ENGINE=InnoDB;\n";
 const rows = [], pays = [], debtors = [];
 for (let i = 0; i < 10; i++) {                       // ten customers that agree with the files
   const ph = '0100000000' + i;
   rows.push(`(${i + 100},${i},'${ph}','2026-11-01 10:00:00',30.00,1,30.00,'2026-11-01 10:00:00',0)`);
-  pays.push(`(${i + 100},'debits',30.00,0,'2026-11-05 10:00:00',${i},30)`);
+  pays.push(`(${i + 100},'debits',30.00,0,'2026-11-05 10:00:00',${i},30,'')`);
   rows.push(`(${i},${i},'${ph}','2026-12-01 10:00:00',60.00,0,0.00,'2026-12-01 10:00:00',0)`);
   debtors.push({ name: 'c' + i, phone: ph, net: 60, lastActivity: '2026-12-01 10:00:00' });
 }
 // file 50, POS: debit 50 then 30 paid after it → 20
 rows.push("(200,50,'01200000000','2026-12-20 10:00:00',50.00,0,0.00,'2026-12-20 10:00:00',0)");
-pays.push("(201,'debits',30.00,0,'2026-12-21 09:00:00',50,50)");
-pays.push("(202,'debits',99.00,1,'2026-12-21 09:30:00',50,20)");      // deleted payment is ignored
+pays.push("(201,'debits',30.00,0,'2026-12-21 09:00:00',50,50,'')");
+pays.push("(202,'debits',99.00,1,'2026-12-21 09:30:00',50,20,'')");      // deleted payment is ignored
 debtors.push({ name: 'changed', phone: '01200000000', net: 50, lastActivity: '2026-12-02 10:00:00' });
 // over-count case: unpaid rows add up to 822, but the running balance (and the POS screen) is 622
 rows.push("(300,60,'01055500000','2026-12-01 10:00:00',500.00,0,0.00,'2026-12-01 10:00:00',0)");
-pays.push("(301,'debits',200.00,0,'2026-12-10 10:00:00',60,500)");
+pays.push("(301,'debits',200.00,0,'2026-12-10 10:00:00',60,500,'')");
 rows.push("(302,60,'01055500000','2026-12-15 10:00:00',322.00,0,0.00,'2026-12-15 10:00:00',300)");
 debtors.push({ name: 'overcount', phone: '01055500000', net: 622, lastActivity: '2026-12-15 10:00:00' });
 // paid off after the last debit, file never saw the payment
 rows.push("(400,70,'01140000000','2026-04-02 18:56:42',99.00,0,0.00,'2026-04-02 18:56:42',0)");
-pays.push("(401,'debits',99.00,0,'2026-04-02 20:38:57',70,99)");
+pays.push("(401,'debits',99.00,0,'2026-04-02 20:38:57',70,99,'')");
 debtors.push({ name: 'returned', phone: '01140000000', net: 99, lastActivity: '2026-04-02 18:56:42' });
+// balance went up with no debit row we can see; the latest payment's stamp is what the POS shows (310.57)
+rows.push("(500,80,'01100000006','2026-12-09 16:15:33',149.64,0,0.00,'2026-12-09 16:15:33',0)");
+pays.push("(501,'debits',152.24,0,'2026-12-20 11:50:26',80,462.81,'')");
+debtors.push({ name: 'stamp', phone: '01100000006', net: 313.17, lastActivity: '2026-12-02 10:00:00' });
+// one payment of 300 split over rows a couple of seconds apart, total in details
+rows.push("(600,90,'01100000007','2026-11-20 10:00:00',300.00,0,0.00,'2026-11-20 10:00:00',0)");
+pays.push("(601,'debits',69.23,0,'2026-11-25 10:00:00',90,300,'اجمالى المبلغ المدفوع (300) رقم الإيصال 7')");
+pays.push("(602,'debits',230.77,0,'2026-11-25 10:00:02',90,300,'اجمالى المبلغ المدفوع (300) رقم الإيصال 7')");
+debtors.push({ name: 'split', phone: '01100000007', net: 300, lastActivity: '2026-11-20 10:00:00' });
 debtors.push({ name: 'nothing', phone: '01150000000', net: 40, lastActivity: '2026-05-02 18:56:42' });   // no POS rows at all
 debtors.push({ name: 'newer', phone: '01300000000', net: 77, lastActivity: '2026-12-28 15:00:00' });      // after the backup
 debtors.push({ name: 'id', phone: '7', net: 10, lastActivity: '2026-01-01 00:00:00' });                    // internal id, no phone
@@ -50,6 +59,8 @@ assert.strictEqual(pos.owed['01200000000'], 20, 'payments after the last debit a
 assert.strictEqual(pos.owed['01055500000'], 622, 'running balance, not the sum of unpaid rows (822)');
 assert.strictEqual(pos.run['01055500000'].u, 822);
 assert.strictEqual(pos.owed['01140000000'], 0);
+assert.strictEqual(pos.owed['01100000006'], 310.57, 'the latest payment stamp wins over the older debit row');
+assert.strictEqual(pos.owed['01100000007'], 0, 'a split payment counts once, as its full amount');
 assert.strictEqual(pos.asOf, '2026-12-21 09:00:00', 'newest debit or payment row; a deleted payment does not count');
 ctx.D = debtors; ctx.P = pos;
 const res = vm.runInContext('callsxPosApply_(D, P)', ctx);
@@ -62,8 +73,9 @@ assert.strictEqual(by('nothing').net, 0, 'no rows left in the POS goes to 0');
 assert.strictEqual(by('newer').net, 77, 'activity after the backup keeps the file value');
 assert.strictEqual(by('id').net, 10, 'rows without a phone stay as they are');
 assert.strictEqual(by('c3').net, 60);
-assert.strictEqual(res.check.changed, 3); assert.strictEqual(res.check.gone, 1);
-assert.strictEqual(res.check.before, 189); assert.strictEqual(res.check.after, 20);
+assert.strictEqual(by('stamp').net, 310.57); assert.strictEqual(by('split').net, 0);
+assert.strictEqual(res.check.changed, 5); assert.strictEqual(res.check.gone, 1);
+assert.strictEqual(res.check.before, 802); assert.strictEqual(res.check.after, 331);
 assert.strictEqual(debtors.find(d => d.name === 'changed').net, 50, 'input not mutated');
 
 // safety: when most customers disagree, nothing changes

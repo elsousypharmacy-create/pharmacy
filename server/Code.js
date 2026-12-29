@@ -7379,7 +7379,7 @@ function driveRetry_(fn) {
 }
 
 /* بيزيد لما حساب الديون يتغيّر، عشان اللقطة المحفوظة (كل ساعة) والكاش القديمين مايفضلوش بيعرضوا الحساب القديم */
-var DEBTS_FORMAT_V = 6;   /* 6 = الرصيد الجاري بدل مجموع الفواتير · 5 = مقارنة تفصيلية في pos_check · 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
+var DEBTS_FORMAT_V = 7;   /* 7 = الرصيد بعد آخر حركة (فاتورة أو سداد) · 6 = الرصيد الجاري بدل مجموع الفواتير · 5 = مقارنة تفصيلية في pos_check · 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
 
 function getDebtsData() {
   try {
@@ -9386,11 +9386,12 @@ function callsxDebts_(debts) {
 }
 /* 💳 رصيد البرنامج نفسه (2026-12-28، اتعدّل 12-29): ملفات الديون اليومية مش بتسجل كل حاجة،
    فعميل ممكن يفضل ظاهر عليه دين والبرنامج بيقول صفر (حماده لقى واحد عليه 99 ج كده).
-   Pharmaclick بيشيل الدين في جدول debits: كل فاتورة آجل = سطر فيه previousbalance (الرصيد قبلها) وdebit،
-   والسداد في expenses بنوع debits. الرصيد = آخر سطر دين (previousbalance + debit) ناقص السداد اللي بعده.
+   Pharmaclick بيشيل الدين في جدول debits (فواتير الآجل) والسداد في expenses بنوع debits، وكل سطر
+   متختوم بالرصيد قبله. الرصيد = رصيد العميل بعد آخر حركة (التفاصيل في callsxPosDebts_).
    النسخة الاحتياطية بتتعمل كل كام ساعة، فلو للعميل حركة في ملفات الديون بعد آخر سطر في النسخة
    بنسيب رقم الملفات (هو الأحدث). وفيه فحص أمان: لو أغلب العملاء اللي مفيش عليهم حركة جديدة
    مش بيطابقوا، منغيّرش حاجة (يبقى شكل الجدول اتغير). */
+function callsxSec_(t) { var d = Date.parse(String(t || '').replace(' ', 'T') + 'Z'); return isNaN(d) ? 0 : d / 1000; }
 function callsxPhone_(v) { var d = String(v || '').replace(/\D/g, ''); return d.length >= 10 ? '0' + d.slice(-10) : ''; }
 function callsxPosApply_(debtors, pos) {
   var owed = pos.owed || {}, asOf = String(pos.asOf || ''), diff = [], same = [], clean = 0, match = 0, changed = 0, before = 0, after = 0, out = [];
@@ -9427,7 +9428,7 @@ function callsxPosDebts_() {
   while (it.hasNext()) { var f = it.next(); if (/_temp\.zip$/i.test(f.getName())) continue; if (!newest || f.getLastUpdated() > newest.getLastUpdated()) newest = f; }
   if (!newest) return { error: 'no backup' };
   var sig = newest.getId() + '|' + newest.getLastUpdated().getTime();
-  try { var hit = JSON.parse(cache.get('callsx_posdebts4') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
+  try { var hit = JSON.parse(cache.get('callsx_posdebts5') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
   var blob = newest.getBlob(); blob.setContentType('application/zip');
   var sql = '';
   Utilities.unzip(blob).forEach(function (e) { if (!sql && /\.sql$/i.test(e.getName())) sql = e.getDataAsString('UTF-8'); });
@@ -9436,12 +9437,16 @@ function callsxPosDebts_() {
   var rx = /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[`"]?(\w+)[`"]?/gi, m, tabs = [];
   while ((m = rx.exec(sql))) if (/^debits/i.test(m[1])) tabs.push(m[1]);
   if (tabs.indexOf('debits') === -1) return { error: 'no debits table' };
-  /* 🔧 2026-12-29: الرصيد = الرصيد الجاري بتاع البرنامج، مش مجموع (debit − paid).
-     عميل كان مجموع فواتيره اللي لسه مش متعلّمة مدفوعة 968.74، والبرنامج بيقول 622.
-     البرنامج بيوزّع السداد على الفواتير، ومش دايمًا بيعلّم كل فاتورة، فالمجموع ده بيزيد.
-     اللي بيطابق شاشة «عرض المديونيات»: آخر سطر دين (previousbalance + debit) ناقص كل سداد بعده
-     (expenses بنوع debits). مجموع الفواتير بيفضل للمراجعة بس (u). */
-  var unpaid = {}, ld = {}, payL = {}, asOf = '', nRows = 0, bad = '', run = {}, cidPh = {};
+  /* 🔧 2026-12-29: الرصيد = رصيد البرنامج بعد آخر حركة للعميل، مش مجموع (debit − paid).
+     عميل كان مجموع فواتيره اللي لسه مش متعلّمة مدفوعة 968.74، والبرنامج بيقول 622، لأن البرنامج
+     بيوزّع السداد على الفواتير ومش دايمًا بيعلّمها. كل حركة في البرنامج متختومة بالرصيد قبلها
+     (previousbalance)، فالرصيد بعد آخر حركة = اللي على شاشة «عرض المديونيات»:
+       فاتورة آجل (debits): previousbalance + debit
+       سداد (expenses بنوع debits، ممكن يتقسم على كذا سطر بنفس previousbalance):
+         previousbalance − المبلغ المدفوع (من «اجمالى المبلغ المدفوع (…)» في details، أو مجموع سطوره)
+     مجموع الفواتير بيفضل للمراجعة بس (u). */
+  var unpaid = {}, last = {}, asOf = '', nRows = 0, bad = '', run = {}, cidPh = {};
+  function seen_(ph, t, after, kind) { var cur = last[ph]; if (!cur || t > cur.t || (t === cur.t && kind === 'pay')) last[ph] = { t: t, b: after, k: kind }; }
   tabs.forEach(function (tab) {
   var cols = sqlColumns_(sql, tab), r = sqlTableRows_(sql, tab);
   var ix = {}; cols.forEach(function (c, i) { ix[c] = i; });
@@ -9455,32 +9460,40 @@ function callsxPosDebts_() {
     var debit = parseFloat(v[ix.debit]) || 0;
     unpaid[ph] = (unpaid[ph] || 0) + (String(v[ix.ispaid]) === '1' ? 0 : debit - (parseFloat(v[ix.paid]) || 0));
     if ('customerid' in ix && v[ix.customerid]) cidPh[String(v[ix.customerid])] = ph;
-    var cur = ld[ph];
-    if (!cur || t >= cur.t) ld[ph] = { t: t, b: (parseFloat(v[ix.previousbalance]) || 0) + debit };
+    seen_(ph, t, (parseFloat(v[ix.previousbalance]) || 0) + debit, 'debit');
   });
   });
   if (bad) return { error: bad };
-  /* سداد الديون في البرنامج = expenses بنوع debits */
   var ec = sqlColumns_(sql, 'expenses'), er = sqlTableRows_(sql, 'expenses'), ex = {};
   ec.forEach(function (c, i) { ex[c] = i; });
-  if (!('customerid' in ex) || !('value' in ex) || !('type' in ex) || !('time' in ex)) return { error: 'expenses table changed' };
+  if (!('customerid' in ex) || !('value' in ex) || !('type' in ex) || !('time' in ex) || !('previousbalance' in ex)) return { error: 'expenses table changed' };
+  /* سطور السداد الواحد: نفس العميل ونفس previousbalance وفي خلال دقيقتين */
+  var groups = {};
   er.rows.forEach(function (x) {
     var v = sqlVals_(x); if (String(v[ex.type]) !== 'debits' || ('deleted' in ex && String(v[ex.deleted]) === '1')) return;
     var ph = cidPh[String(v[ex.customerid])]; if (!ph) return;
     var t = String(v[ex.time] || ''); if (t > asOf) asOf = t;
-    (payL[ph] = payL[ph] || []).push({ t: t, v: parseFloat(v[ex.value]) || 0 });
+    var prev = parseFloat(v[ex.previousbalance]) || 0, key = ph + '|' + prev.toFixed(2);
+    var list = groups[key] || (groups[key] = []), g = null;
+    list.forEach(function (q) { if (!g && Math.abs(callsxSec_(q.t1) - callsxSec_(t)) <= 120) g = q; });
+    if (!g) { g = { ph: ph, prev: prev, t1: t, t: t, sum: 0, total: null }; list.push(g); }
+    if (t > g.t) g.t = t;
+    g.sum += parseFloat(v[ex.value]) || 0;
+    var m = 'details' in ex ? /المدفوع\s*\(\s*(-?[\d.]+)\s*\)/.exec(String(v[ex.details] || '')) : null;
+    if (m && g.total === null) g.total = parseFloat(m[1]);
   });
+  Object.keys(groups).forEach(function (k) { groups[k].forEach(function (g) {
+    var paidAmt = (g.total !== null && g.total >= g.sum - 0.01) ? g.total : g.sum;
+    seen_(g.ph, g.t, g.prev - paidAmt, 'pay');
+  }); });
   sql = null;
   var owed = {};
-  Object.keys(ld).forEach(function (ph) {
-    var b = ld[ph].b, after = 0;
-    (payL[ph] || []).forEach(function (p) { if (p.t > ld[ph].t) after += p.v; });
-    var bal = Math.round((b - after) * 100) / 100;
-    owed[ph] = Math.max(0, bal);
-    run[ph] = { lt: ld[ph].t, last: Math.round(b * 100) / 100, payAfter: Math.round(after * 100) / 100, u: Math.max(0, Math.round(unpaid[ph] * 100) / 100) };
+  Object.keys(last).forEach(function (ph) {
+    owed[ph] = Math.max(0, Math.round(last[ph].b * 100) / 100);
+    run[ph] = { lt: last[ph].t, k: last[ph].k, b: Math.round(last[ph].b * 100) / 100, u: Math.max(0, Math.round((unpaid[ph] || 0) * 100) / 100) };
   });
-  var out = { sig: sig, asOf: asOf.slice(0, 19), rows: nRows, tables: tabs, complete: nRows > 0, owed: owed, run: run, how: 'ledger' };
-  try { cache.put('callsx_posdebts4', JSON.stringify(out), 21600); } catch (e1) {}
+  var out = { sig: sig, asOf: asOf.slice(0, 19), rows: nRows, tables: tabs, complete: nRows > 0, owed: owed, run: run, how: 'last-event' };
+  try { cache.put('callsx_posdebts5', JSON.stringify(out), 21600); } catch (e1) {}
   return out;
 }
 function callsxStock_(inv, cfg) {

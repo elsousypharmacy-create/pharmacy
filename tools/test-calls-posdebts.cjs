@@ -47,23 +47,49 @@ rows.push("(600,90,'01100000007','2026-11-20 10:00:00',300.00,0,0.00,'2026-11-20
 pays.push("(601,'debits',69.23,0,'2026-11-25 10:00:00',90,300,'اجمالى المبلغ المدفوع (300) رقم الإيصال 7')");
 pays.push("(602,'debits',230.77,0,'2026-11-25 10:00:02',90,300,'اجمالى المبلغ المدفوع (300) رقم الإيصال 7')");
 debtors.push({ name: 'split', phone: '01100000007', net: 300, lastActivity: '2026-11-20 10:00:00' });
+// ── red team (2026-12-29) ──
+// phone changed in the POS: same customerid, new phone; the debts files still have the old phone
+rows.push("(700,71,'01100000071','2026-12-05 10:00:00',80.00,0,0.00,'2026-12-05 10:00:00',0)");
+debtors.push({ name: 'newphone', phone: '01199999971', cid: '71', net: 45, lastActivity: '2026-12-01 10:00:00' });
+// customer kept under an internal id (no mobile) in both places
+rows.push("(710,178,'178','2026-12-03 10:00:00',783.00,0,0.00,'2026-12-03 10:00:00',0)");
+debtors.push({ name: 'internal', phone: '178', cid: '178', net: 783, lastActivity: '2026-12-03 10:00:00' });
+// owes in the POS but never reached the debts files; name from the customers table
+rows.push("(720,72,'01100000072','2026-12-10 10:00:00',563.07,0,0.00,'2026-12-10 10:00:00',0)");
+// two POS accounts on one phone: the file has one line (cid 73), the other account (74) is added on its own
+rows.push("(730,73,'01100000073','2026-12-06 10:00:00',100.00,0,0.00,'2026-12-06 10:00:00',0)");
+rows.push("(731,74,'01100000073','2026-12-07 10:00:00',40.00,0,0.00,'2026-12-07 10:00:00',0)");
+debtors.push({ name: 'shared', phone: '01100000073', cid: '73', net: 100, lastActivity: '2026-12-06 10:00:00' });
+// overpaid: balance below zero is not a debt and is not added
+rows.push("(740,75,'01100000075','2026-12-08 10:00:00',50.00,0,0.00,'2026-12-08 10:00:00',0)");
+pays.push("(741,'debits',80.00,0,'2026-12-09 10:00:00',75,50,'')");
+// paid at the same second as the sale: the payment wins the tie
+rows.push("(750,76,'01100000076','2026-12-11 10:00:00',90.00,0,0.00,'2026-12-11 10:00:00',0)");
+pays.push("(751,'debits',90.00,0,'2026-12-11 10:00:00',76,90,'')");
+debtors.push({ name: 'sametime', phone: '01100000076', cid: '76', net: 90, lastActivity: '2026-12-11 10:00:00' });
+// invoice edited after the last stamp (manual edit / return): counted so it can be checked
+rows.push("(760,77,'01100000077','2026-12-01 10:00:00',60.00,0,0.00,'2026-12-12 10:00:00',0)");
+debtors.push({ name: 'edited', phone: '01100000077', cid: '77', net: 60, lastActivity: '2026-12-01 10:00:00' });
 debtors.push({ name: 'nothing', phone: '01150000000', net: 40, lastActivity: '2026-05-02 18:56:42' });   // no POS rows at all
 debtors.push({ name: 'newer', phone: '01300000000', net: 77, lastActivity: '2026-12-28 15:00:00' });      // after the backup
 debtors.push({ name: 'id', phone: '7', net: 10, lastActivity: '2026-01-01 00:00:00' });                    // internal id, no phone
-const sql = head + 'INSERT INTO `debits` VALUES ' + rows.join(',') + ';\n' + exHead + 'INSERT INTO `expenses` VALUES ' + pays.join(',') + ';\n';
+const custHead = "CREATE TABLE `customers` (\n  `id` int,\n  `name` varchar(60),\n  `phone` varchar(20)\n) ENGINE=InnoDB;\nINSERT INTO `customers` VALUES (72,'Added Name','01100000072'),(74,'Second Account','01100000073');\n";
+const sql = custHead + head + 'INSERT INTO `debits` VALUES ' + rows.join(',') + ';\n' + exHead + 'INSERT INTO `expenses` VALUES ' + pays.join(',') + ';\n';
 
 const ctx = ctxWith(sql);
 const pos = vm.runInContext('callsxPosDebts_()', ctx);
-assert.strictEqual(pos.owed['01000000003'], 60, 'last debit row: previousbalance + debit');
-assert.strictEqual(pos.owed['01200000000'], 20, 'payments after the last debit are taken off; deleted ones ignored');
-assert.strictEqual(pos.owed['01055500000'], 622, 'running balance, not the sum of unpaid rows (822)');
-assert.strictEqual(pos.run['01055500000'].u, 822);
-assert.strictEqual(pos.owed['01140000000'], 0);
-assert.strictEqual(pos.owed['01100000006'], 310.57, 'the latest payment stamp wins over the older debit row');
-assert.strictEqual(pos.owed['01100000007'], 0, 'a split payment counts once, as its full amount');
+const K = ph => (pos.phCid[ph] ? 'c' + pos.phCid[ph] : 'p' + ph);
+const O = ph => pos.owed[K(ph)], R = ph => pos.run[K(ph)];
+assert.strictEqual(O('01000000003'), 60, 'last debit row: previousbalance + debit');
+assert.strictEqual(O('01200000000'), 20, 'payments after the last debit are taken off; deleted ones ignored');
+assert.strictEqual(O('01055500000'), 622, 'running balance, not the sum of unpaid rows (822)');
+assert.strictEqual(R('01055500000').u, 822);
+assert.strictEqual(O('01140000000'), 0);
+assert.strictEqual(O('01100000006'), 310.57, 'the latest payment stamp wins over the older debit row');
+assert.strictEqual(O('01100000007'), 0, 'a split payment counts once, as its full amount');
 assert.strictEqual(pos.asOf, '2026-12-21 09:00:00', 'newest debit or payment row; a deleted payment does not count');
 ctx.D = debtors; ctx.P = pos;
-const res = vm.runInContext('callsxPosApply_(D, P)', ctx);
+const res = vm.runInContext('callsxPosApply_(D, P, Date.parse("2026-12-29T12:00:00Z"))', ctx);
 const by = n => res.debtors.find(d => d.name === n);
 assert.ok(res.check.applied, 'applied when most customers agree');
 assert.strictEqual(by('changed').net, 20, 'POS balance wins');
@@ -74,8 +100,18 @@ assert.strictEqual(by('newer').net, 77, 'activity after the backup keeps the fil
 assert.strictEqual(by('id').net, 10, 'rows without a phone stay as they are');
 assert.strictEqual(by('c3').net, 60);
 assert.strictEqual(by('stamp').net, 310.57); assert.strictEqual(by('split').net, 0);
-assert.strictEqual(res.check.changed, 5); assert.strictEqual(res.check.gone, 1);
-assert.strictEqual(res.check.before, 802); assert.strictEqual(res.check.after, 331);
+assert.strictEqual(by('newphone').net, 80, 'matched by customerid after a phone change');
+assert.strictEqual(by('internal').net, 783, 'internal id customers match by customerid');
+assert.strictEqual(by('shared').net, 100, 'shared phone: each POS account keeps its own balance');
+assert.strictEqual(by('sametime').net, 0, 'payment at the same second as the sale wins');
+const added = res.debtors.filter(d => d.posAdded);
+assert.strictEqual(JSON.stringify(added.map(a => [a.name, a.net]).sort()), JSON.stringify([['Added Name', 563.07], ['Second Account', 40]]), 'POS-only debtors are added once, with their names; overpaid ones are not');
+assert.ok(added.every(a => a.daysSincePaid !== null && a.lastActivity), 'added rows carry dates for the page');
+assert.strictEqual(res.check.posOnly, 2); assert.strictEqual(res.check.posOnlySum, 603);
+assert.strictEqual(res.check.edited, 1, 'an invoice edited after the last stamp is counted');
+assert.strictEqual(res.check.changed, 7); assert.strictEqual(res.check.gone, 1);
+assert.strictEqual(res.check.before, 937); assert.strictEqual(res.check.after, 411);
+assert.strictEqual(new Set(res.debtors.map(d => d.cid || d.phone + d.name)).size, res.debtors.length, 'no customer twice');
 assert.strictEqual(debtors.find(d => d.name === 'changed').net, 50, 'input not mutated');
 
 // safety: when most customers disagree, nothing changes
@@ -116,7 +152,10 @@ console.log('calls POS debts: all tests passed');
   assert.ok(d.ok, d.error);
   assert.ok(d.pos_check && d.pos_check.applied, 'pos check applied');
   assert.ok(!d.debtors.some(c => c.name === 'returned'), 'the 99 customer is gone from the dashboard list');
-  assert.strictEqual(d.debtors.length, 10);
-  assert.strictEqual(d.total_net, 600);
+  assert.strictEqual(d.debtors.filter(c => !c.posAdded).length, 10, 'the ten file customers stay');
+  assert.ok(d.debtors.filter(c => !c.posAdded).every(c => c.net === 60 && c.cid !== undefined));
+  assert.strictEqual(d.debtors.filter(c => c.posAdded).length, 9, 'everyone the POS says owes and the files never saw is added');
+  assert.strictEqual(d.total_net, 3179);
+  assert.strictEqual(d.pos_check.posOnly, 9);
   console.log('getDebtsData follows the POS: passed');
 })();

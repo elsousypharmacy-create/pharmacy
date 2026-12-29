@@ -7379,7 +7379,7 @@ function driveRetry_(fn) {
 }
 
 /* بيزيد لما حساب الديون يتغيّر، عشان اللقطة المحفوظة (كل ساعة) والكاش القديمين مايفضلوش بيعرضوا الحساب القديم */
-var DEBTS_FORMAT_V = 7;   /* 7 = الرصيد بعد آخر حركة (فاتورة أو سداد) · 6 = الرصيد الجاري بدل مجموع الفواتير · 5 = مقارنة تفصيلية في pos_check · 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
+var DEBTS_FORMAT_V = 8;   /* 8 = ربط بـ customerid + إضافة اللي في البرنامج بس · 7 = الرصيد بعد آخر حركة (فاتورة أو سداد) · 6 = الرصيد الجاري بدل مجموع الفواتير · 5 = مقارنة تفصيلية في pos_check · 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
 
 function getDebtsData() {
   try {
@@ -7537,7 +7537,7 @@ function getDebtsData() {
       if (c.balance <= 0.5) return;              // مسدّد (بنتسامح مع كسور القرش)
       var daysSince = Math.floor((today - new Date(c.when.replace(' ', 'T'))) / 86400000);
       list.push({
-        name: c.name, phone: c.phone,
+        name: c.name, phone: c.phone, cid: c.cid || '',
         net: Math.round(c.balance * 100) / 100,
         lastActivity: c.when,
         lastPaid: c.lastPaid || '',          // تاريخ آخر سداد فعلي (فاضي لو مفيش سداد في آخر سنة)
@@ -9393,42 +9393,67 @@ function callsxDebts_(debts) {
    مش بيطابقوا، منغيّرش حاجة (يبقى شكل الجدول اتغير). */
 function callsxSec_(t) { var d = Date.parse(String(t || '').replace(' ', 'T') + 'Z'); return isNaN(d) ? 0 : d / 1000; }
 function callsxPhone_(v) { var d = String(v || '').replace(/\D/g, ''); return d.length >= 10 ? '0' + d.slice(-10) : ''; }
-function callsxPosApply_(debtors, pos) {
-  var owed = pos.owed || {}, asOf = String(pos.asOf || ''), diff = [], same = [], clean = 0, match = 0, changed = 0, before = 0, after = 0, out = [];
+function callsxPosApply_(debtors, pos, now) {
+  var owed = pos.owed || {}, asOf = String(pos.asOf || ''), cidPh = pos.cidPh || {}, phCid = pos.phCid || {}, names = pos.names || {};
+  var diff = [], same = [], clean = 0, match = 0, changed = 0, before = 0, after = 0, out = [], used = {};
+  /* مفتاح العميل في البرنامج: رقمه هناك (cid) لو ملفات الديون جايباه، وإلا عن طريق الموبايل */
+  function keyOf(c) {
+    var cid = String((c && c.cid) || '').trim(), ph = callsxPhone_(c && c.phone);
+    if (cid && cid !== '0' && ('c' + cid) in owed) return 'c' + cid;
+    if (ph && phCid[ph] && ('c' + phCid[ph]) in owed) return 'c' + phCid[ph];
+    if (ph && ('p' + ph) in owed) return 'p' + ph;
+    var raw = String((c && c.phone) || '').trim();      // رقم داخلي زي 178 = نفس customerid غالبًا مش مضمون، فبنسيبه
+    return '';
+  }
+  function copy(c) { var n = {}; Object.keys(c).forEach(function (k) { n[k] = c[k]; }); return n; }
   debtors.forEach(function (c) {
-    var ph = callsxPhone_(c && c.phone), last = String((c && c.lastActivity) || '').slice(0, 19);
-    if (!c || !ph || !(ph in owed) || !asOf || last > asOf) { out.push(c); return; }
-    var pv = Math.round(owed[ph] * 100) / 100, fv = Number(c.net) || 0;
+    if (!c) return;
+    var k = keyOf(c), last = String(c.lastActivity || '').slice(0, 19);
+    if (k) used[k] = 1;
+    if (!k || !asOf || last > asOf) { out.push(c); return; }
+    var pv = Math.round(owed[k] * 100) / 100, fv = Number(c.net) || 0;
     clean++;
-    if (Math.abs(pv - fv) <= 1) { match++; if (same.length < 12) same.push({ p: ph, v: fv, run: (pos.run && pos.run[ph]) || null }); out.push(c); return; }
+    if (Math.abs(pv - fv) <= 1) { match++; if (same.length < 12) same.push({ p: k, v: fv, run: (pos.run && pos.run[k]) || null }); out.push(c); return; }
     changed++; before += fv; after += pv;
-    diff.push({ p: ph, file: fv, pos: pv, run: (pos.run && pos.run[ph]) || null, last: last.slice(0, 10) });
-    var n = {}; Object.keys(c).forEach(function (k) { n[k] = c[k]; }); n.net = pv; n.posFixed = true; out.push(n);
+    diff.push({ p: k, file: fv, pos: pv, run: (pos.run && pos.run[k]) || null, last: last.slice(0, 10) });
+    var n = copy(c); n.net = pv; n.posFixed = true; out.push(n);
   });
-  /* عميل في ملفات الديون ومالوش أي سطر في جدول البرنامج = البرنامج مش شايل عليه حاجة */
+  /* عميل في ملفات الديون ومالوش أي حركة في البرنامج = البرنامج مش شايل عليه حاجة */
   var gone = 0;
   out = out.map(function (c) {
-    var ph = callsxPhone_(c && c.phone), last = String((c && c.lastActivity) || '').slice(0, 19);
-    if (!c || c.posFixed || !ph || (ph in owed) || !pos.complete || !asOf || last > asOf || !(Number(c.net) > 0.5)) return c;
+    if (!c || c.posFixed || keyOf(c)) return c;
+    var ph = callsxPhone_(c.phone), last = String(c.lastActivity || '').slice(0, 19);
+    if (!ph || !pos.complete || !asOf || last > asOf || !(Number(c.net) > 0.5)) return c;
     gone++; changed++; before += Number(c.net) || 0;
-    diff.push({ p: ph, file: Number(c.net) || 0, pos: 0, run: null, last: last.slice(0, 10), gone: 1 });
-    var n = {}; Object.keys(c).forEach(function (k) { n[k] = c[k]; }); n.net = 0; n.posFixed = true; return n;
+    diff.push({ p: 'p' + ph, file: Number(c.net) || 0, pos: 0, run: null, last: last.slice(0, 10), gone: 1 });
+    var n = copy(c); n.net = 0; n.posFixed = true; return n;
+  });
+  /* عملاء عليهم دين في البرنامج ومش في ملفات الديون خالص */
+  var nowMs = now || Date.now(), added = [];
+  Object.keys(owed).forEach(function (k) {
+    if (used[k] || !(owed[k] > 0.5)) return;
+    var r = (pos.run && pos.run[k]) || {}, id = k.charAt(0) === 'c' ? k.slice(1) : '';
+    var ph = id ? (cidPh[id] || '') : k.slice(1), lt = String(r.lt || '');
+    var days = lt ? Math.floor((nowMs - Date.parse(lt.replace(' ', 'T') + '+02:00')) / 86400000) : null;
+    added.push({ name: (id && names[id]) || 'عميل', phone: ph, cid: id, net: Math.round(owed[k] * 100) / 100,
+                 lastActivity: lt, lastPaid: String(r.pay || '').slice(0, 10), seller: '',
+                 daysSincePaid: (days === null || isNaN(days)) ? null : days, status: 'دين غير مسدد', posFixed: true, posAdded: true });
   });
   var ok = clean >= 10 && match / clean >= 0.7;
-  var inFile = {}; debtors.forEach(function (c) { var ph = callsxPhone_(c && c.phone); if (ph) inFile[ph] = 1; });
-  var posOnlyL = Object.keys(owed).filter(function (k) { return owed[k] > 0.5 && !inFile[k]; }).map(function (k) { return { p: k, pos: owed[k], run: (pos.run && pos.run[k]) || null }; });
-  var posOnly = posOnlyL.length;
-  return { debtors: ok ? out : debtors,
+  var addedSum = 0; added.forEach(function (a) { addedSum += a.net; });
+  var editedN = 0; Object.keys(used).forEach(function (k) { if (pos.run && pos.run[k] && pos.run[k].ed && owed[k] > 0.5) editedN++; });
+  return { debtors: ok ? out.concat(added) : debtors,
            check: { applied: ok, asOf: asOf, clean: clean, match: match, changed: changed, gone: gone,
-                    before: Math.round(before), after: Math.round(after), posOnly: posOnly,
-                    diff: diff.slice(0, 40), posOnlyList: posOnlyL.slice(0, 20), same: same } };
+                    before: Math.round(before), after: Math.round(after),
+                    posOnly: added.length, posOnlySum: Math.round(addedSum), edited: editedN,
+                    diff: diff.slice(0, 40), posOnlyList: added.slice(0, 20).map(function (a) { return { p: a.phone, pos: a.net, named: a.name !== 'عميل' }; }), same: same } };
 }
 function callsxPosDebts_() {
   var cache = CacheService.getScriptCache(), it = DriveApp.searchFiles("title contains 'pharmaclick_backup_9882' and trashed = false"), newest = null;
   while (it.hasNext()) { var f = it.next(); if (/_temp\.zip$/i.test(f.getName())) continue; if (!newest || f.getLastUpdated() > newest.getLastUpdated()) newest = f; }
   if (!newest) return { error: 'no backup' };
   var sig = newest.getId() + '|' + newest.getLastUpdated().getTime();
-  try { var hit = JSON.parse(cache.get('callsx_posdebts5') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
+  try { var hit = JSON.parse(cache.get('callsx_posdebts6') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
   var blob = newest.getBlob(); blob.setContentType('application/zip');
   var sql = '';
   Utilities.unzip(blob).forEach(function (e) { if (!sql && /\.sql$/i.test(e.getName())) sql = e.getDataAsString('UTF-8'); });
@@ -9445,22 +9470,28 @@ function callsxPosDebts_() {
        سداد (expenses بنوع debits، ممكن يتقسم على كذا سطر بنفس previousbalance):
          previousbalance − المبلغ المدفوع (من «اجمالى المبلغ المدفوع (…)» في details، أو مجموع سطوره)
      مجموع الفواتير بيفضل للمراجعة بس (u). */
-  var unpaid = {}, last = {}, asOf = '', nRows = 0, bad = '', run = {}, cidPh = {};
-  function seen_(ph, t, after, kind) { var cur = last[ph]; if (!cur || t > cur.t || (t === cur.t && kind === 'pay')) last[ph] = { t: t, b: after, k: kind }; }
+  /* 🔑 2026-12-29: كل عميل بيتعرف برقمه في البرنامج (customerid)، مش بالموبايل بس:
+     الموبايل ممكن يتغيّر، وفيه عملاء متسجلين برقم داخلي زي 178 من غير موبايل. */
+  var unpaid = {}, last = {}, asOf = '', nRows = 0, bad = '', run = {}, cidPh = {}, phCid = {}, edited = {}, lastPay = {};
+  function key_(cid, ph) { cid = String(cid || '').trim(); return (cid && cid !== '0') ? 'c' + cid : (ph ? 'p' + ph : ''); }
+  function seen_(k, t, after, kind) { var cur = last[k]; if (!cur || t > cur.t || (t === cur.t && kind === 'pay')) last[k] = { t: t, b: after, k: kind }; }
+  var rowsSeen = [];
   tabs.forEach(function (tab) {
   var cols = sqlColumns_(sql, tab), r = sqlTableRows_(sql, tab);
   var ix = {}; cols.forEach(function (c, i) { ix[c] = i; });
   if (!('debit' in ix) || !('customerphone' in ix) || !('paid' in ix) || !('ispaid' in ix) || !('previousbalance' in ix)) { if (tab === 'debits') bad = 'debits table changed'; return; }
   nRows += r.rows.length;
   r.rows.forEach(function (x) {
-    var v = sqlVals_(x), ph = callsxPhone_(v[ix.customerphone]);
+    var v = sqlVals_(x), raw = String(v[ix.customerphone] || '').trim(), ph = callsxPhone_(raw);
+    var cid = 'customerid' in ix ? String(v[ix.customerid] || '').trim() : '';
     var t = String(v[ix.time] || ''); if (t > asOf) asOf = t;
     var le = 'lastedit' in ix ? String(v[ix.lastedit] || '') : ''; if (le > asOf) asOf = le;
-    if (!ph) return;
+    var k = key_(cid, ph); if (!k) return;
+    if (cid && cid !== '0') { cidPh[cid] = ph || raw; if (ph) phCid[ph] = cid; }
     var debit = parseFloat(v[ix.debit]) || 0;
-    unpaid[ph] = (unpaid[ph] || 0) + (String(v[ix.ispaid]) === '1' ? 0 : debit - (parseFloat(v[ix.paid]) || 0));
-    if ('customerid' in ix && v[ix.customerid]) cidPh[String(v[ix.customerid])] = ph;
-    seen_(ph, t, (parseFloat(v[ix.previousbalance]) || 0) + debit, 'debit');
+    unpaid[k] = (unpaid[k] || 0) + (String(v[ix.ispaid]) === '1' ? 0 : debit - (parseFloat(v[ix.paid]) || 0));
+    seen_(k, t, (parseFloat(v[ix.previousbalance]) || 0) + debit, 'debit');
+    if (le && le.slice(0, 16) > t.slice(0, 16)) rowsSeen.push({ k: k, le: le });   // سطر اتعدّل بعد ما اتعمل
   });
   });
   if (bad) return { error: bad };
@@ -9468,32 +9499,52 @@ function callsxPosDebts_() {
   ec.forEach(function (c, i) { ex[c] = i; });
   if (!('customerid' in ex) || !('value' in ex) || !('type' in ex) || !('time' in ex) || !('previousbalance' in ex)) return { error: 'expenses table changed' };
   /* سطور السداد الواحد: نفس العميل ونفس previousbalance وفي خلال دقيقتين */
-  var groups = {};
+  var groups = {}, titles = {};
   er.rows.forEach(function (x) {
     var v = sqlVals_(x); if (String(v[ex.type]) !== 'debits' || ('deleted' in ex && String(v[ex.deleted]) === '1')) return;
-    var ph = cidPh[String(v[ex.customerid])]; if (!ph) return;
+    var cid = String(v[ex.customerid] || '').trim(); if (!cid || cid === '0') return;
+    var k = 'c' + cid;
     var t = String(v[ex.time] || ''); if (t > asOf) asOf = t;
-    var prev = parseFloat(v[ex.previousbalance]) || 0, key = ph + '|' + prev.toFixed(2);
-    var list = groups[key] || (groups[key] = []), g = null;
+    if ('title' in ex) { var tm = /^(.*?)\s*تسديد مديونية/.exec(String(v[ex.title] || '')); if (tm && tm[1]) titles[cid] = tm[1].trim(); }
+    var prev = parseFloat(v[ex.previousbalance]) || 0, gk = k + '|' + prev.toFixed(2);
+    var list = groups[gk] || (groups[gk] = []), g = null;
     list.forEach(function (q) { if (!g && Math.abs(callsxSec_(q.t1) - callsxSec_(t)) <= 120) g = q; });
-    if (!g) { g = { ph: ph, prev: prev, t1: t, t: t, sum: 0, total: null }; list.push(g); }
+    if (!g) { g = { k: k, prev: prev, t1: t, t: t, sum: 0, total: null }; list.push(g); }
     if (t > g.t) g.t = t;
     g.sum += parseFloat(v[ex.value]) || 0;
     var m = 'details' in ex ? /المدفوع\s*\(\s*(-?[\d.]+)\s*\)/.exec(String(v[ex.details] || '')) : null;
     if (m && g.total === null) g.total = parseFloat(m[1]);
   });
-  Object.keys(groups).forEach(function (k) { groups[k].forEach(function (g) {
+  Object.keys(groups).forEach(function (gk) { groups[gk].forEach(function (g) {
     var paidAmt = (g.total !== null && g.total >= g.sum - 0.01) ? g.total : g.sum;
-    seen_(g.ph, g.t, g.prev - paidAmt, 'pay');
+    seen_(g.k, g.t, g.prev - paidAmt, 'pay');
+    if (!lastPay[g.k] || g.t > lastPay[g.k]) lastPay[g.k] = g.t;
   }); });
-  sql = null;
-  var owed = {};
-  Object.keys(last).forEach(function (ph) {
-    owed[ph] = Math.max(0, Math.round(last[ph].b * 100) / 100);
-    run[ph] = { lt: last[ph].t, k: last[ph].k, b: Math.round(last[ph].b * 100) / 100, u: Math.max(0, Math.round((unpaid[ph] || 0) * 100) / 100) };
+  /* سطر فاتورة اتعدّل بعد آخر حركة متختومة = الرصيد ممكن يكون اتغيّر من غير ختم (مرتجع/تعديل يدوي) */
+  rowsSeen.forEach(function (e) { if (last[e.k] && e.le > last[e.k].t) edited[e.k] = 1; });
+  /* أسماء العملاء اللي عليهم دين (عشان اللي مش في ملفات الديون) */
+  var owed = {}, names = {}, need = {};
+  Object.keys(last).forEach(function (k) {
+    var b = Math.round(last[k].b * 100) / 100;
+    owed[k] = Math.max(0, b);
+    run[k] = { lt: last[k].t, k: last[k].k, b: b, u: Math.max(0, Math.round((unpaid[k] || 0) * 100) / 100), pay: lastPay[k] || '', ed: edited[k] ? 1 : 0 };
+    if (owed[k] > 0.5 && k.charAt(0) === 'c') need[k.slice(1)] = 1;
   });
-  var out = { sig: sig, asOf: asOf.slice(0, 19), rows: nRows, tables: tabs, complete: nRows > 0, owed: owed, run: run, how: 'last-event' };
-  try { cache.put('callsx_posdebts5', JSON.stringify(out), 21600); } catch (e1) {}
+  try {
+    var rx2 = /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[`"]?(\w+)[`"]?/gi, m2;
+    while ((m2 = rx2.exec(sql))) {
+      if (!/cust|client/i.test(m2[1])) continue;
+      var cc = sqlColumns_(sql, m2[1]), ni = -1, ii = cc.indexOf('id');
+      cc.forEach(function (c, i) { if (ni === -1 && /^(name|customername|clientname|cname|fullname|arname)$/i.test(c)) ni = i; });
+      if (ni === -1 || ii === -1) continue;
+      sqlTableRows_(sql, m2[1]).rows.forEach(function (x) { var v = sqlVals_(x), id = String(v[ii]); if (need[id] && v[ni] && !names[id]) names[id] = String(v[ni]).trim(); });
+    }
+  } catch (eN) {}
+  Object.keys(need).forEach(function (id) { if (!names[id] && titles[id]) names[id] = titles[id]; });
+  sql = null;
+  var out = { sig: sig, asOf: asOf.slice(0, 19), rows: nRows, tables: tabs, complete: nRows > 0, owed: owed, run: run, how: 'last-event-cid',
+              cidPh: cidPh, phCid: phCid, names: names };
+  try { cache.put('callsx_posdebts6', JSON.stringify(out), 21600); } catch (e1) {}
   return out;
 }
 function callsxStock_(inv, cfg) {

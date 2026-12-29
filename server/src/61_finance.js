@@ -10,7 +10,7 @@ function driveRetry_(fn) {
 }
 
 /* بيزيد لما حساب الديون يتغيّر، عشان اللقطة المحفوظة (كل ساعة) والكاش القديمين مايفضلوش بيعرضوا الحساب القديم */
-var DEBTS_FORMAT_V = 7;   /* 7 = الرصيد بعد آخر حركة (فاتورة أو سداد) · 6 = الرصيد الجاري بدل مجموع الفواتير · 5 = مقارنة تفصيلية في pos_check · 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
+var DEBTS_FORMAT_V = 8;   /* 8 = ربط بـ customerid + إضافة اللي في البرنامج بس · 7 = الرصيد بعد آخر حركة (فاتورة أو سداد) · 6 = الرصيد الجاري بدل مجموع الفواتير · 5 = مقارنة تفصيلية في pos_check · 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
 
 function getDebtsData() {
   try {
@@ -168,7 +168,7 @@ function getDebtsData() {
       if (c.balance <= 0.5) return;              // مسدّد (بنتسامح مع كسور القرش)
       var daysSince = Math.floor((today - new Date(c.when.replace(' ', 'T'))) / 86400000);
       list.push({
-        name: c.name, phone: c.phone,
+        name: c.name, phone: c.phone, cid: c.cid || '',
         net: Math.round(c.balance * 100) / 100,
         lastActivity: c.when,
         lastPaid: c.lastPaid || '',          // تاريخ آخر سداد فعلي (فاضي لو مفيش سداد في آخر سنة)

@@ -159,3 +159,35 @@ console.log('calls POS debts: all tests passed');
   assert.strictEqual(d.pos_check.posOnly, 9);
   console.log('getDebtsData follows the POS: passed');
 })();
+
+// today's payments from the live expenses file (POS backup is nightly, the debts file is late with payments)
+(function () {
+  const L = [
+    { name: 'هالة ام عبده', phone: '01100000001', net: 461.23, lastActivity: '2026-12-20 10:00:00' },
+    { name: 'محمد على', phone: '01100000002', net: 100, lastActivity: '2026-12-20 10:00:00' },
+    { name: 'محمد علي', phone: '01100000003', net: 50, lastActivity: '2026-12-20 10:00:00' },   // same name after normalizing → ambiguous
+    { name: 'سارة', phone: '01100000004', net: 80, lastActivity: '2026-12-29 12:00:00' },       // file already saw a newer move
+    { name: 'كريم', phone: '01100000005', net: 30, lastActivity: '2026-12-20 10:00:00' }
+  ];
+  const R = [
+    { name: 'هاله ام عبده تسديد مديونية', detail: 'اجمالى المبلغ المدفوع (300) رقم 1', amount: 69.23, date: '2026-12-29', time: '11:50' },
+    { name: 'هاله ام عبده تسديد مديونية', detail: 'اجمالى المبلغ المدفوع (300) رقم 1', amount: 230.77, date: '2026-12-29', time: '11:50' },
+    { name: 'محمد علي تسديد مديونية', detail: 'اجمالى المبلغ المدفوع (40) رقم 2', amount: 40, date: '2026-12-29', time: '12:00' },
+    { name: 'سارة تسديد مديونية', detail: 'اجمالى المبلغ المدفوع (80) رقم 3', amount: 80, date: '2026-12-29', time: '11:00' },
+    { name: 'كريم تسديد مديونية', detail: 'اجمالى المبلغ المدفوع (50) رقم 4', amount: 50, date: '2026-12-29', time: '13:00' },
+    { name: 'هاله ام عبده تسديد مديونية', detail: 'اجمالى المبلغ المدفوع (99) رقم 0', amount: 99, date: '2026-12-28', time: '20:00' },   // before the backup
+    { name: 'كهربا', detail: '', amount: 500, date: '2026-12-29', time: '09:00' }                  // not a debt payment
+  ];
+  const g = ctxWith('');
+  g.L = L; g.R = R;
+  const lp = vm.runInContext("callsxLivePay_(L, R, '2026-12-28 23:52:05')", g);
+  const by = n => lp.debtors.find(d => d.phone === n);
+  assert.strictEqual(by('01100000001').net, 161.23, 'a split payment is taken once, as its full amount, across spelling variants');
+  assert.strictEqual(by('01100000001').lastPaid, '2026-12-29');
+  assert.strictEqual(by('01100000002').net, 100); assert.strictEqual(by('01100000003').net, 50, 'two customers with the same name: nobody is touched');
+  assert.strictEqual(by('01100000004').net, 80, 'a payment older than the file\'s latest move is not taken twice');
+  assert.strictEqual(by('01100000005').net, 0, 'never below zero');
+  assert.strictEqual(lp.stats.payments, 4); assert.strictEqual(lp.stats.applied, 2); assert.strictEqual(lp.stats.unmatched, 1); assert.strictEqual(lp.stats.already, 1);
+  assert.strictEqual(L[0].net, 461.23, 'input not mutated');
+  console.log('today\'s payments from the live expenses file: passed');
+})();

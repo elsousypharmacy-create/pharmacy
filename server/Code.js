@@ -7379,7 +7379,7 @@ function driveRetry_(fn) {
 }
 
 /* بيزيد لما حساب الديون يتغيّر، عشان اللقطة المحفوظة (كل ساعة) والكاش القديمين مايفضلوش بيعرضوا الحساب القديم */
-var DEBTS_FORMAT_V = 8;   /* 8 = ربط بـ customerid + إضافة اللي في البرنامج بس · 7 = الرصيد بعد آخر حركة (فاتورة أو سداد) · 6 = الرصيد الجاري بدل مجموع الفواتير · 5 = مقارنة تفصيلية في pos_check · 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
+var DEBTS_FORMAT_V = 9;   /* 9 = سداد النهارده من ملف المصروفات الحي · 8 = ربط بـ customerid + إضافة اللي في البرنامج بس · 7 = الرصيد بعد آخر حركة (فاتورة أو سداد) · 6 = الرصيد الجاري بدل مجموع الفواتير · 5 = مقارنة تفصيلية في pos_check · 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
 
 function getDebtsData() {
   try {
@@ -7559,7 +7559,14 @@ function getDebtsData() {
         var fixedL = callsxPosApply_(list, posD);
         posCheck = fixedL.check; posCheck.rows = posD.rows;
         if (posCheck.applied) {
-          list = fixedL.debtors.filter(function (c) { return c.net > 0.5; });
+          list = fixedL.debtors;
+          /* سداد النهارده من ملف المصروفات الحي (callsxLivePay_ في 64b) */
+          try {
+            var fxE = readExpenseFile_();
+            if (fxE && fxE.ok) { var lp = callsxLivePay_(list, parseExpenseRows_(fxE.rows), posCheck.asOf); list = lp.debtors; posCheck.live = lp.stats; posCheck.live.fileAt = fxE.at; }
+            else posCheck.live = { error: (fxE && fxE.error) || 'no file' };
+          } catch (eL) { posCheck.live = { error: String(eL.message || eL) }; }
+          list = list.filter(function (c) { return c.net > 0.5; });
           totalNet = 0; list.forEach(function (c) { totalNet += c.net; });
         }
       } else posCheck = { applied: false, error: (posD && posD.error) || 'no backup' };
@@ -9452,6 +9459,38 @@ function callsxPosApply_(debtors, pos, now) {
                     posOnly: added.length, posOnlySum: Math.round(addedSum), edited: editedN,
                     posTotal: Math.round(posPlus), posCredit: Math.round(posMinus), posCount: posN, newer: newerN, newerSum: Math.round(newerSum),
                     diff: diff.slice(0, 40), posOnlyList: added.slice(0, 20).map(function (a) { return { p: a.phone, pos: a.net, named: a.name !== 'عميل' }; }), same: same } };
+}
+/* 💵 سداد النهارده (2026-12-29، red team): النسخة الاحتياطية بتتعمل بالليل، وملف الديون اليومي بيسجل
+   فواتير الآجل أول بأول بس السداد بيتأخر. فعميل يدفع الصبح يفضل ظاهر عليه الدين طول اليوم
+   (النهارده اتدفع 984 ج ومكانوش باينين). ملف المصروفات الحي فيه كل سداد بسطر «<الاسم> تسديد مديونية».
+   بنخصمه من العميل اللي اسمه مطابق بالظبط ومفيش غيره بنفس الاسم، لو السداد أحدث من آخر حركة عنده. */
+function callsxNorm_(s) { return String(s || '').replace(/[ًٌٍَُِّْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim(); }
+function callsxLivePay_(list, rows, asOf) {
+  var groups = {}, order = [];
+  (rows || []).forEach(function (r) {
+    var m = /^(.*?)\s*تسديد مديوني/.exec(String(r.name || '')); if (!m || !m[1]) return;
+    var ts = String(r.date || '') + ' ' + String(r.time || '00:00') + ':00';
+    if (!(ts.slice(0, 16) > String(asOf || '').slice(0, 16))) return;
+    var tot = /المدفوع\s*\(\s*(-?[\d.]+)\s*\)/.exec(String(r.detail || ''));
+    var key = callsxNorm_(m[1]) + '|' + ts.slice(0, 16) + '|' + (tot ? tot[1] : String(r.detail || ''));
+    var g = groups[key]; if (!g) { g = groups[key] = { name: callsxNorm_(m[1]), ts: ts, sum: 0, total: tot ? parseFloat(tot[1]) : null }; order.push(key); }
+    g.sum += Number(r.amount) || 0;
+  });
+  var byName = {}; list.forEach(function (c, i) { var n = callsxNorm_(c.name); (byName[n] = byName[n] || []).push(i); });
+  var out = list.slice(), st = { payments: order.length, applied: 0, sum: 0, unmatched: 0, already: 0 };
+  order.sort(function (a, b) { return groups[a].ts < groups[b].ts ? -1 : 1; }).forEach(function (k) {
+    var g = groups[k], idx = byName[g.name];
+    if (!idx || idx.length !== 1) { st.unmatched++; return; }
+    var c = out[idx[0]];
+    if (String(c.lastActivity || '').slice(0, 16) >= g.ts.slice(0, 16)) { st.already++; return; }   // الملفات شافته خلاص
+    var amt = (g.total !== null && g.total >= g.sum - 0.01) ? g.total : g.sum;
+    var n = {}; Object.keys(c).forEach(function (f) { n[f] = c[f]; });
+    n.net = Math.max(0, Math.round(((Number(c.net) || 0) - amt) * 100) / 100);
+    n.lastPaid = g.ts.slice(0, 10); n.lastActivity = g.ts; n.daysSincePaid = 0; n.livePaid = true;
+    out[idx[0]] = n; st.applied++; st.sum += amt;
+  });
+  st.sum = Math.round(st.sum);
+  return { debtors: out, stats: st };
 }
 function callsxPosDebts_() {
   var cache = CacheService.getScriptCache(), it = DriveApp.searchFiles("title contains 'pharmaclick_backup_9882' and trashed = false"), newest = null;

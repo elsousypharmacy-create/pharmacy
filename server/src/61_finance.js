@@ -10,7 +10,7 @@ function driveRetry_(fn) {
 }
 
 /* بيزيد لما حساب الديون يتغيّر، عشان اللقطة المحفوظة (كل ساعة) والكاش القديمين مايفضلوش بيعرضوا الحساب القديم */
-var DEBTS_FORMAT_V = 8;   /* 8 = ربط بـ customerid + إضافة اللي في البرنامج بس · 7 = الرصيد بعد آخر حركة (فاتورة أو سداد) · 6 = الرصيد الجاري بدل مجموع الفواتير · 5 = مقارنة تفصيلية في pos_check · 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
+var DEBTS_FORMAT_V = 9;   /* 9 = سداد النهارده من ملف المصروفات الحي · 8 = ربط بـ customerid + إضافة اللي في البرنامج بس · 7 = الرصيد بعد آخر حركة (فاتورة أو سداد) · 6 = الرصيد الجاري بدل مجموع الفواتير · 5 = مقارنة تفصيلية في pos_check · 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
 
 function getDebtsData() {
   try {
@@ -190,7 +190,14 @@ function getDebtsData() {
         var fixedL = callsxPosApply_(list, posD);
         posCheck = fixedL.check; posCheck.rows = posD.rows;
         if (posCheck.applied) {
-          list = fixedL.debtors.filter(function (c) { return c.net > 0.5; });
+          list = fixedL.debtors;
+          /* سداد النهارده من ملف المصروفات الحي (callsxLivePay_ في 64b) */
+          try {
+            var fxE = readExpenseFile_();
+            if (fxE && fxE.ok) { var lp = callsxLivePay_(list, parseExpenseRows_(fxE.rows), posCheck.asOf); list = lp.debtors; posCheck.live = lp.stats; posCheck.live.fileAt = fxE.at; }
+            else posCheck.live = { error: (fxE && fxE.error) || 'no file' };
+          } catch (eL) { posCheck.live = { error: String(eL.message || eL) }; }
+          list = list.filter(function (c) { return c.net > 0.5; });
           totalNet = 0; list.forEach(function (c) { totalNet += c.net; });
         }
       } else posCheck = { applied: false, error: (posD && posD.error) || 'no backup' };

@@ -88,15 +88,15 @@ function callsxDebts_(debts) {
    مش بيطابقوا، منغيّرش حاجة (يبقى شكل الجدول اتغير). */
 function callsxPhone_(v) { var d = String(v || '').replace(/\D/g, ''); return d.length >= 10 ? '0' + d.slice(-10) : ''; }
 function callsxPosApply_(debtors, pos) {
-  var owed = pos.owed || {}, asOf = String(pos.asOf || ''), diff = [], clean = 0, match = 0, changed = 0, before = 0, after = 0, out = [];
+  var owed = pos.owed || {}, asOf = String(pos.asOf || ''), diff = [], same = [], clean = 0, match = 0, changed = 0, before = 0, after = 0, out = [];
   debtors.forEach(function (c) {
     var ph = callsxPhone_(c && c.phone), last = String((c && c.lastActivity) || '').slice(0, 19);
     if (!c || !ph || !(ph in owed) || !asOf || last > asOf) { out.push(c); return; }
     var pv = Math.round(owed[ph] * 100) / 100, fv = Number(c.net) || 0;
     clean++;
-    if (Math.abs(pv - fv) <= 1) { match++; out.push(c); return; }
+    if (Math.abs(pv - fv) <= 1) { match++; if (same.length < 12) same.push({ p: ph, v: fv, run: (pos.run && pos.run[ph]) || null }); out.push(c); return; }
     changed++; before += fv; after += pv;
-    diff.push({ p: ph, file: fv, pos: pv, run: (pos.run && pos.run[ph]) ? pos.run[ph].b : null, last: last.slice(0, 10) });
+    diff.push({ p: ph, file: fv, pos: pv, run: (pos.run && pos.run[ph]) || null, last: last.slice(0, 10) });
     var n = {}; Object.keys(c).forEach(function (k) { n[k] = c[k]; }); n.net = pv; n.posFixed = true; out.push(n);
   });
   /* عميل في ملفات الديون ومالوش أي سطر في جدول البرنامج = البرنامج مش شايل عليه حاجة */
@@ -110,19 +110,19 @@ function callsxPosApply_(debtors, pos) {
   });
   var ok = clean >= 10 && match / clean >= 0.7;
   var inFile = {}; debtors.forEach(function (c) { var ph = callsxPhone_(c && c.phone); if (ph) inFile[ph] = 1; });
-  var posOnlyL = Object.keys(owed).filter(function (k) { return owed[k] > 0.5 && !inFile[k]; }).map(function (k) { return { p: k, pos: owed[k], run: (pos.run && pos.run[k]) ? pos.run[k].b : null }; });
+  var posOnlyL = Object.keys(owed).filter(function (k) { return owed[k] > 0.5 && !inFile[k]; }).map(function (k) { return { p: k, pos: owed[k], run: (pos.run && pos.run[k]) || null }; });
   var posOnly = posOnlyL.length;
   return { debtors: ok ? out : debtors,
            check: { applied: ok, asOf: asOf, clean: clean, match: match, changed: changed, gone: gone,
                     before: Math.round(before), after: Math.round(after), posOnly: posOnly,
-                    diff: diff.slice(0, 40), posOnlyList: posOnlyL.slice(0, 20) } };
+                    diff: diff.slice(0, 40), posOnlyList: posOnlyL.slice(0, 20), same: same } };
 }
 function callsxPosDebts_() {
   var cache = CacheService.getScriptCache(), it = DriveApp.searchFiles("title contains 'pharmaclick_backup_9882' and trashed = false"), newest = null;
   while (it.hasNext()) { var f = it.next(); if (/_temp\.zip$/i.test(f.getName())) continue; if (!newest || f.getLastUpdated() > newest.getLastUpdated()) newest = f; }
   if (!newest) return { error: 'no backup' };
   var sig = newest.getId() + '|' + newest.getLastUpdated().getTime();
-  try { var hit = JSON.parse(cache.get('callsx_posdebts2') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
+  try { var hit = JSON.parse(cache.get('callsx_posdebts3') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
   var blob = newest.getBlob(); blob.setContentType('application/zip');
   var sql = '';
   Utilities.unzip(blob).forEach(function (e) { if (!sql && /\.sql$/i.test(e.getName())) sql = e.getDataAsString('UTF-8'); });
@@ -147,7 +147,9 @@ function callsxPosDebts_() {
     owed[ph] = (owed[ph] || 0) + rest;
     /* للمراجعة: الرصيد الجاري حسب آخر حركة (previousbalance + debit) */
     if ('customerid' in ix && v[ix.customerid]) cidPh[String(v[ix.customerid])] = ph;
-    if ('previousbalance' in ix) { var g = run[ph] || (run[ph] = { t: '', b: 0, n: 0 }); g.n++; if (t >= g.t) { g.t = t; g.b = (parseFloat(v[ix.previousbalance]) || 0) + debit; } }
+    var g = run[ph] || (run[ph] = { t: '', b: 0, n: 0, sd: 0, sp: 0, spay: 0, nu: 0 });
+    g.n++; g.sd += debit; g.sp += parseFloat(v[ix.paid]) || 0; if (String(v[ix.ispaid]) !== '1') g.nu++;
+    if ('previousbalance' in ix && t >= g.t) { g.t = t; g.b = (parseFloat(v[ix.previousbalance]) || 0) + debit; }
   });
   });
   if (bad) return { error: bad };
@@ -161,14 +163,15 @@ function callsxPosDebts_() {
       var t = String(v[ex.time] || ''), k = ph + '|' + t;
       var pk = pays[k] || (pays[k] = { ph: ph, t: t, prev: parseFloat(v[ex.previousbalance]) || 0, sum: 0 });
       pk.sum += parseFloat(v[ex.value]) || 0;
+      var g2 = run[ph]; if (g2) g2.spay += parseFloat(v[ex.value]) || 0;
     });
     Object.keys(pays).forEach(function (k) { var pk = pays[k], g = run[pk.ph] || (run[pk.ph] = { t: '', b: 0, n: 0 }); if (pk.t >= g.t) { g.t = pk.t; g.b = pk.prev - pk.sum; g.pay = 1; } });
   } catch (eX) {}
-  Object.keys(run).forEach(function (k) { run[k].b = Math.round(run[k].b * 100) / 100; });
+  Object.keys(run).forEach(function (k) { var g = run[k]; ['b', 'sd', 'sp', 'spay'].forEach(function (f) { g[f] = Math.round(g[f] * 100) / 100; }); });
   sql = null;
   Object.keys(owed).forEach(function (k) { owed[k] = Math.max(0, Math.round(owed[k] * 100) / 100); });
   var out = { sig: sig, asOf: asOf.slice(0, 19), rows: nRows, tables: tabs, complete: nRows > 0, owed: owed, run: run };
-  try { cache.put('callsx_posdebts2', JSON.stringify(out), 21600); } catch (e1) {}
+  try { cache.put('callsx_posdebts3', JSON.stringify(out), 21600); } catch (e1) {}
   return out;
 }
 function callsxStock_(inv, cfg) {

@@ -295,7 +295,8 @@ function callsList_() {
     var a = vis.customers[ph], k = last10_(ph);
     if (k.length < 10 || blocked[k] || !a.l) return;
     var d = todayN - dayNum_(a.l);
-    var row = { n: names[k] || '', p: '0' + k, l: a.l, d: d, v: a.v, s: a.s, m: [], o: top[k] || [], c: 2, b: 0, vip: a.s >= C.lapsed.vipSpend ? 1 : 0 };
+    var nm = names[k] || ''; if (!nm && a.from) a.from.forEach(function (f) { if (!nm && names[f]) nm = names[f]; });
+    var row = { n: nm, p: '0' + k, l: a.l, d: d, v: a.v, s: a.s, m: [], o: top[k] || [], c: 2, b: 0, vip: a.s >= C.lapsed.vipSpend ? 1 : 0 };
     var ch = chronic[k];
     if (ch && dayNum_(a.l) <= ch.x) {                       /* لسه ماشتراش بعد آخر مرة */
       row.t = 1; row.c = 1; row.m = ch.m; rows.push(row); delete evMap[k]; return;
@@ -310,7 +311,7 @@ function callsList_() {
   rest.sort(function (x, y) { return y.s - x.s; });
   rows.sort(function (x, y) { return y.m[0][1] - x.m[0][1]; });
   rows = rows.concat(evList, rest);
-  var out = { ok: true, at: Date.now(), partial: !!vis.missingDays, list: rows };
+  var out = { ok: true, at: Date.now(), partial: !!vis.missingDays, merged: vis.merged || 0, list: rows };
   fxCachePut_('fx_calllist', out, 300);
   return out;
 }
@@ -347,8 +348,12 @@ function callsVisits_() {
     var a = past[ph] || { v: 0, n: 0, s: 0, l: '' };
     cur[ph] = { v: a.v + 1, n: a.n + tmap[ph][0], s: a.s + tmap[ph][1], l: today };
   });
-  Object.keys(cur).forEach(function (ph) { if (cur[ph].s % 1) cur[ph] = { v: cur[ph].v, n: cur[ph].n, s: Math.round(cur[ph].s), l: cur[ph].l }; });
-  return { ok: true, customers: cur, missingDays: 0 };
+  /* 🔗 أرقام العميل الواحد تحت آخر رقم اشترى بيه (callsxMergeVisits_ في 64b) */
+  var mg = { customers: cur, merged: 0 };
+  try { mg = callsxMergeVisits_(cur, callsxLinksCached_()); } catch (eM) {}
+  cur = mg.customers;
+  Object.keys(cur).forEach(function (ph) { if (cur[ph].s % 1) cur[ph] = { v: cur[ph].v, n: cur[ph].n, s: Math.round(cur[ph].s), l: cur[ph].l, from: cur[ph].from }; });
+  return { ok: true, customers: cur, missingDays: 0, merged: mg.merged };
 }
 
 /* أكتر 3 أصناف اشتراها كل عميل في آخر 120 يوم (من شيت «أصناف يومية»). بيتحسب مرة في اليوم */

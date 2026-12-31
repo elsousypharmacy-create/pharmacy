@@ -158,6 +158,8 @@ function buildSnapshot() {
       }
     }
 
+    /* أرقام العميل الواحد لصفحة المتابعة — مرة لكل نسخة احتياطية */
+    try { callsxPhoneLinks_(); } catch (eL) { Logger.log('خطأ ربط أرقام العملاء: ' + eL.message); }
     build('الديون',    'debts',     function () { return getDebtsData(); });
     build('المخزون',   'inventory', function () { return getInventoryAging_uncached(); });
 

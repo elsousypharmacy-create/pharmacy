@@ -7379,7 +7379,7 @@ function driveRetry_(fn) {
 }
 
 /* بيزيد لما حساب الديون يتغيّر، عشان اللقطة المحفوظة (كل ساعة) والكاش القديمين مايفضلوش بيعرضوا الحساب القديم */
-var DEBTS_FORMAT_V = 9;   /* 9 = سداد النهارده من ملف المصروفات الحي · 8 = ربط بـ customerid + إضافة اللي في البرنامج بس · 7 = الرصيد بعد آخر حركة (فاتورة أو سداد) · 6 = الرصيد الجاري بدل مجموع الفواتير · 5 = مقارنة تفصيلية في pos_check · 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
+var DEBTS_FORMAT_V = 10;   /* 10 = يبني ربط أرقام العميل الواحد بعد التحديث · 9 = سداد النهارده من ملف المصروفات الحي · 8 = ربط بـ customerid + إضافة اللي في البرنامج بس · 7 = الرصيد بعد آخر حركة (فاتورة أو سداد) · 6 = الرصيد الجاري بدل مجموع الفواتير · 5 = مقارنة تفصيلية في pos_check · 4 = الأرصدة من جدول debits في نسخة البرنامج (2026-12-28) */
 
 function getDebtsData() {
   try {
@@ -9100,7 +9100,8 @@ function callsList_() {
     var a = vis.customers[ph], k = last10_(ph);
     if (k.length < 10 || blocked[k] || !a.l) return;
     var d = todayN - dayNum_(a.l);
-    var row = { n: names[k] || '', p: '0' + k, l: a.l, d: d, v: a.v, s: a.s, m: [], o: top[k] || [], c: 2, b: 0, vip: a.s >= C.lapsed.vipSpend ? 1 : 0 };
+    var nm = names[k] || ''; if (!nm && a.from) a.from.forEach(function (f) { if (!nm && names[f]) nm = names[f]; });
+    var row = { n: nm, p: '0' + k, l: a.l, d: d, v: a.v, s: a.s, m: [], o: top[k] || [], c: 2, b: 0, vip: a.s >= C.lapsed.vipSpend ? 1 : 0 };
     var ch = chronic[k];
     if (ch && dayNum_(a.l) <= ch.x) {                       /* لسه ماشتراش بعد آخر مرة */
       row.t = 1; row.c = 1; row.m = ch.m; rows.push(row); delete evMap[k]; return;
@@ -9115,7 +9116,7 @@ function callsList_() {
   rest.sort(function (x, y) { return y.s - x.s; });
   rows.sort(function (x, y) { return y.m[0][1] - x.m[0][1]; });
   rows = rows.concat(evList, rest);
-  var out = { ok: true, at: Date.now(), partial: !!vis.missingDays, list: rows };
+  var out = { ok: true, at: Date.now(), partial: !!vis.missingDays, merged: vis.merged || 0, list: rows };
   fxCachePut_('fx_calllist', out, 300);
   return out;
 }
@@ -9152,8 +9153,12 @@ function callsVisits_() {
     var a = past[ph] || { v: 0, n: 0, s: 0, l: '' };
     cur[ph] = { v: a.v + 1, n: a.n + tmap[ph][0], s: a.s + tmap[ph][1], l: today };
   });
-  Object.keys(cur).forEach(function (ph) { if (cur[ph].s % 1) cur[ph] = { v: cur[ph].v, n: cur[ph].n, s: Math.round(cur[ph].s), l: cur[ph].l }; });
-  return { ok: true, customers: cur, missingDays: 0 };
+  /* 🔗 أرقام العميل الواحد تحت آخر رقم اشترى بيه (callsxMergeVisits_ في 64b) */
+  var mg = { customers: cur, merged: 0 };
+  try { mg = callsxMergeVisits_(cur, callsxLinksCached_()); } catch (eM) {}
+  cur = mg.customers;
+  Object.keys(cur).forEach(function (ph) { if (cur[ph].s % 1) cur[ph] = { v: cur[ph].v, n: cur[ph].n, s: Math.round(cur[ph].s), l: cur[ph].l, from: cur[ph].from }; });
+  return { ok: true, customers: cur, missingDays: 0, merged: mg.merged };
 }
 
 /* أكتر 3 أصناف اشتراها كل عميل في آخر 120 يوم (من شيت «أصناف يومية»). بيتحسب مرة في اليوم */
@@ -9701,6 +9706,67 @@ function callsxFeed_() {
            at: data.at, debts: data.debts, stock: data.stock, mineBy: mineBy };
 }
 
+/* 🔗 أرقام العميل الواحد (2026-12-31): البرنامج ممكن يغيّر موبايل العميل (عميلة رقمها القديم
+   آخر زيارة عليه 30 سبتمبر، وبتشتري برقمها الجديد كل كام يوم)، وصفحة المتابعة بتعد زيارات كل رقم
+   لوحده، فالعميل يبان إنه «بطّل ييجي». من فواتير البرنامج (salesinvoices + الأرشيف) بنعرف كل رقم
+   اتباع عليه لنفس customerid، والرقم الأساسي = آخر رقم اشترى بيه. بيتحسب مرة لكل نسخة احتياطية
+   (من buildSnapshot) وبيتحفظ في الكاش؛ صفحة المتابعة بتقرا الكاش بس. */
+function callsxPhoneLinks_() {
+  var cache = CacheService.getScriptCache(), it = DriveApp.searchFiles("title contains 'pharmaclick_backup_9882' and trashed = false"), newest = null;
+  while (it.hasNext()) { var f = it.next(); if (/_temp\.zip$/i.test(f.getName())) continue; if (!newest || f.getLastUpdated() > newest.getLastUpdated()) newest = f; }
+  if (!newest) return { error: 'no backup' };
+  var sig = newest.getId() + '|' + newest.getLastUpdated().getTime();
+  try { var hit = JSON.parse(cache.get('callsx_links') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
+  var blob = newest.getBlob(); blob.setContentType('application/zip');
+  var sql = '';
+  Utilities.unzip(blob).forEach(function (e) { if (!sql && /\.sql$/i.test(e.getName())) sql = e.getDataAsString('UTF-8'); });
+  if (!sql) return { error: 'no sql' };
+  var by = {}, rows = 0;
+  ['salesinvoices', 'salesinvoicesarchive'].forEach(function (tab) {
+    var cols = sqlColumns_(sql, tab), ci = cols.indexOf('customerid'), pi = cols.indexOf('customerphone'), ti = cols.indexOf('time');
+    if (ci === -1 || pi === -1) return;
+    sqlTableRows_(sql, tab).rows.forEach(function (x) {
+      var v = sqlVals_(x), cid = String(v[ci] || '').trim(); if (!cid || cid === '0') return;
+      var ph = String(v[pi] || '').replace(/\D/g, ''); if (ph.length < 10) return; ph = ph.slice(-10);
+      var t = ti === -1 ? '' : String(v[ti] || ''); rows++;
+      var g = by[cid] || (by[cid] = {}); if (!g[ph] || t > g[ph]) g[ph] = t;
+    });
+  });
+  sql = null;
+  var links = {}, groups = 0;
+  Object.keys(by).forEach(function (cid) {
+    var phs = Object.keys(by[cid]); if (phs.length < 2) return;
+    phs.sort(function (a, b) { return by[cid][a] < by[cid][b] ? 1 : -1; });
+    groups++;
+    phs.forEach(function (ph) { links[ph] = phs[0]; });
+  });
+  /* رقم واحد على أكتر من customerid (عيلة على موبايل واحد) = منربطش بيه حاجة */
+  var owners = {};
+  Object.keys(by).forEach(function (cid) { Object.keys(by[cid]).forEach(function (ph) { (owners[ph] = owners[ph] || {})[cid] = 1; }); });
+  Object.keys(links).forEach(function (ph) { if (Object.keys(owners[ph]).length > 1 || Object.keys(owners[links[ph]] || {}).length > 1) delete links[ph]; });
+  var out = { sig: sig, rows: rows, groups: groups, links: links };
+  try { cache.put('callsx_links', JSON.stringify(out), 21600); } catch (e1) {}
+  return out;
+}
+function callsxLinksCached_() { try { var h = JSON.parse(CacheService.getScriptCache().get('callsx_links') || 'null'); return (h && h.links) || null; } catch (e) { return null; } }
+/* بيدمج زيارات الأرقام اللي بتاعة نفس العميل تحت آخر رقم اشترى بيه */
+function callsxMergeVisits_(cur, links) {
+  if (!links) return { customers: cur, merged: 0 };
+  var out = {}, merged = 0;
+  Object.keys(cur).forEach(function (ph) {
+    var k = String(ph).replace(/\D/g, '').slice(-10), main = links[k] || k, a = cur[ph];
+    var key = main === k ? ph : ('0' + main);
+    var o = out[key];
+    if (!o) { out[key] = { v: a.v, n: a.n, s: a.s, l: a.l }; if (main !== k) out[key].from = [k]; return; }
+    merged++;
+    o.v += a.v; o.n += a.n; o.s += a.s; if (a.l > o.l) o.l = a.l;
+    if (main !== k) (o.from = o.from || []).push(k);
+  });
+  /* لو الرقم الأساسي اتكتب بصيغة تانية في مكان تاني، نجمعهم */
+  var byK = {};
+  Object.keys(out).forEach(function (ph) { var k = String(ph).replace(/\D/g, '').slice(-10); if (byK[k] && byK[k] !== ph) { var a = out[ph], o = out[byK[k]]; o.v += a.v; o.n += a.n; o.s += a.s; if (a.l > o.l) o.l = a.l; delete out[ph]; merged++; } else byK[k] = ph; });
+  return { customers: out, merged: merged };
+}
 
 // ==== MODULE 65_raw_days: أرقام كل يوم من ملفات نظام البيع الخام (المصدر الأدق) ====
 // شيت الموظفين بيتحدّث لحظيًا بس بيفوّته فواتير (اتأكدنا: أوائل أكتوبر الربح أقل بـ 10–25%).
@@ -14676,6 +14742,8 @@ function buildSnapshot() {
       }
     }
 
+    /* أرقام العميل الواحد لصفحة المتابعة — مرة لكل نسخة احتياطية */
+    try { callsxPhoneLinks_(); } catch (eL) { Logger.log('خطأ ربط أرقام العملاء: ' + eL.message); }
     build('الديون',    'debts',     function () { return getDebtsData(); });
     build('المخزون',   'inventory', function () { return getInventoryAging_uncached(); });
 

@@ -158,10 +158,10 @@ function buildSnapshot() {
       }
     }
 
-    /* أرقام العميل الواحد لصفحة المتابعة — مرة لكل نسخة احتياطية */
-    try { callsxPhoneLinks_(); } catch (eL) { Logger.log('خطأ ربط أرقام العملاء: ' + eL.message); }
     build('الديون',    'debts',     function () { return getDebtsData(); });
     build('المخزون',   'inventory', function () { return getInventoryAging_uncached(); });
+    /* أرقام العميل الواحد لصفحة المتابعة — مرة لكل نسخة احتياطية، بعد الديون والمخزون عشان لو طوّلت متأخرهمش */
+    try { callsxPhoneLinks_(); fxClearCache_('fx_calllist'); } catch (eL) { Logger.log('خطأ ربط أرقام العملاء: ' + eL.message); }
 
     // نفضّي الكاش عشان أول فتحة جاية تقرا اللقطة الجديدة
     ['snap_debts', 'snap_inventory', 'snap_agents', 'fx_home_bundle', 'fx_inv_aging', 'fx_debts']

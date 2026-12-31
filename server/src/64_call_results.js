@@ -311,7 +311,14 @@ function callsList_() {
   rest.sort(function (x, y) { return y.s - x.s; });
   rows.sort(function (x, y) { return y.m[0][1] - x.m[0][1]; });
   rows = rows.concat(evList, rest);
-  var out = { ok: true, at: Date.now(), partial: !!vis.missingDays, merged: vis.merged || 0, list: rows };
+  /* 👯 نفس الشخص بحسابين برقمين: لو رقم تاني بنفس الاسم بالظبط اشترى قريب، القديم مش غايب */
+  var sameName = 0;
+  try {
+    var pn = callsxPosNamesCached_();
+    var sn = callsxSameNameActive_(rows, vis.customers, function (k) { var n = pn[k] || callsxNorm_(names[k]); return n && n.split(' ').length >= 2 ? n : ''; }, C.lapsed.minDays, todayN);
+    rows = sn.rows; sameName = sn.hidden;
+  } catch (eS) {}
+  var out = { ok: true, at: Date.now(), partial: !!vis.missingDays, merged: vis.merged || 0, sameName: sameName, list: rows };
   fxCachePut_('fx_calllist', out, 300);
   return out;
 }

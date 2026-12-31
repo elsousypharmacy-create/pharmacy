@@ -9116,7 +9116,14 @@ function callsList_() {
   rest.sort(function (x, y) { return y.s - x.s; });
   rows.sort(function (x, y) { return y.m[0][1] - x.m[0][1]; });
   rows = rows.concat(evList, rest);
-  var out = { ok: true, at: Date.now(), partial: !!vis.missingDays, merged: vis.merged || 0, list: rows };
+  /* 👯 نفس الشخص بحسابين برقمين: لو رقم تاني بنفس الاسم بالظبط اشترى قريب، القديم مش غايب */
+  var sameName = 0;
+  try {
+    var pn = callsxPosNamesCached_();
+    var sn = callsxSameNameActive_(rows, vis.customers, function (k) { var n = pn[k] || callsxNorm_(names[k]); return n && n.split(' ').length >= 2 ? n : ''; }, C.lapsed.minDays, todayN);
+    rows = sn.rows; sameName = sn.hidden;
+  } catch (eS) {}
+  var out = { ok: true, at: Date.now(), partial: !!vis.missingDays, merged: vis.merged || 0, sameName: sameName, list: rows };
   fxCachePut_('fx_calllist', out, 300);
   return out;
 }
@@ -9716,7 +9723,7 @@ function callsxPhoneLinks_() {
   while (it.hasNext()) { var f = it.next(); if (/_temp\.zip$/i.test(f.getName())) continue; if (!newest || f.getLastUpdated() > newest.getLastUpdated()) newest = f; }
   if (!newest) return { error: 'no backup' };
   var sig = newest.getId() + '|' + newest.getLastUpdated().getTime();
-  try { var hit = JSON.parse(cache.get('callsx_links') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
+  try { var hit = JSON.parse(cache.get('callsx_links2') || 'null'); if (hit && hit.sig === sig) return hit; } catch (e0) {}
   var blob = newest.getBlob(); blob.setContentType('application/zip');
   var sql = '';
   Utilities.unzip(blob).forEach(function (e) { if (!sql && /\.sql$/i.test(e.getName())) sql = e.getDataAsString('UTF-8'); });
@@ -9732,7 +9739,23 @@ function callsxPhoneLinks_() {
       var g = by[cid] || (by[cid] = {}); if (!g[ph] || t > g[ph]) g[ph] = t;
     });
   });
+  /* أسماء العملاء من البرنامج نفسه (رقم ← اسم): عشان نعرف لو نفس الشخص اتسجل بحسابين برقمين */
+  var pnames = {};
+  try {
+    var rxT = /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[`"]?(\w+)[`"]?/gi, mT;
+    while ((mT = rxT.exec(sql))) {
+      if (!/cust|client/i.test(mT[1])) continue;
+      var cc = sqlColumns_(sql, mT[1]), ni = -1, pi2 = -1;
+      cc.forEach(function (c, i) { if (ni === -1 && /^(name|customername|clientname|cname|fullname|arname)$/i.test(c)) ni = i; if (pi2 === -1 && /phone|mobile|tel/i.test(c)) pi2 = i; });
+      if (ni === -1 || pi2 === -1) continue;
+      sqlTableRows_(sql, mT[1]).rows.forEach(function (x) {
+        var v = sqlVals_(x), ph = String(v[pi2] || '').replace(/\D/g, ''); if (ph.length < 10) return;
+        var nm = callsxNorm_(v[ni]); if (nm.split(' ').length >= 2) pnames[ph.slice(-10)] = nm;
+      });
+    }
+  } catch (eN) {}
   sql = null;
+  try { var pj = JSON.stringify({ sig: sig, names: pnames }); if (pj.length < 99000) cache.put('callsx_pnames', pj, 21600); } catch (eP) {}
   var links = {}, groups = 0;
   Object.keys(by).forEach(function (cid) {
     var phs = Object.keys(by[cid]); if (phs.length < 2) return;
@@ -9744,11 +9767,11 @@ function callsxPhoneLinks_() {
   var owners = {};
   Object.keys(by).forEach(function (cid) { Object.keys(by[cid]).forEach(function (ph) { (owners[ph] = owners[ph] || {})[cid] = 1; }); });
   Object.keys(links).forEach(function (ph) { if (Object.keys(owners[ph]).length > 1 || Object.keys(owners[links[ph]] || {}).length > 1) delete links[ph]; });
-  var out = { sig: sig, rows: rows, groups: groups, links: links };
-  try { cache.put('callsx_links', JSON.stringify(out), 21600); } catch (e1) {}
+  var out = { sig: sig, rows: rows, groups: groups, links: links, names: Object.keys(pnames).length };
+  try { cache.put('callsx_links2', JSON.stringify(out), 21600); } catch (e1) {}
   return out;
 }
-function callsxLinksCached_() { try { var h = JSON.parse(CacheService.getScriptCache().get('callsx_links') || 'null'); return (h && h.links) || null; } catch (e) { return null; } }
+function callsxLinksCached_() { try { var h = JSON.parse(CacheService.getScriptCache().get('callsx_links2') || 'null'); return (h && h.links) || null; } catch (e) { return null; } }
 /* بيدمج زيارات الأرقام اللي بتاعة نفس العميل تحت آخر رقم اشترى بيه */
 function callsxMergeVisits_(cur, links) {
   if (!links) return { customers: cur, merged: 0 };
@@ -9766,6 +9789,26 @@ function callsxMergeVisits_(cur, links) {
   var byK = {};
   Object.keys(out).forEach(function (ph) { var k = String(ph).replace(/\D/g, '').slice(-10); if (byK[k] && byK[k] !== ph) { var a = out[ph], o = out[byK[k]]; o.v += a.v; o.n += a.n; o.s += a.s; if (a.l > o.l) o.l = a.l; delete out[ph]; merged++; } else byK[k] = ph; });
   return { customers: out, merged: merged };
+}
+
+function callsxPosNamesCached_() { try { var h = JSON.parse(CacheService.getScriptCache().get('callsx_pnames') || 'null'); return (h && h.names) || {}; } catch (e) { return {}; } }
+/* 👯 نفس الشخص بحسابين (2026-12-31): عميلة اتسجلت في البرنامج بحساب جديد برقم جديد، فرقمها القديم ظهر
+   في «بطّلوا ييجوا» وهي بتشتري كل كام يوم. لو الاسم (كلمتين على الأقل، بعد توحيد الحروف) مطابق لرقم تاني
+   اشترى من أقل من minDays يوم، منعرضش القديم كغايب. */
+function callsxSameNameActive_(rows, visits, nameOf, minDays, todayN) {
+  var active = {};
+  Object.keys(visits).forEach(function (ph) {
+    var k = String(ph).replace(/\D/g, '').slice(-10), a = visits[ph], nm = nameOf(k);
+    if (!nm || !a.l || todayN - dayNum_(a.l) >= minDays) return;
+    (active[nm] = active[nm] || []).push(k);
+  });
+  var hidden = 0, out = rows.filter(function (r) {
+    if (r.t !== 2) return true;
+    var k = String(r.p).replace(/\D/g, '').slice(-10), nm = nameOf(k);
+    if (!nm || !active[nm] || active[nm].indexOf(k) !== -1) return true;
+    hidden++; return false;
+  });
+  return { rows: out, hidden: hidden };
 }
 
 // ==== MODULE 65_raw_days: أرقام كل يوم من ملفات نظام البيع الخام (المصدر الأدق) ====
